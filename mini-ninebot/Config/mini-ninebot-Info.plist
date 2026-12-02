@@ -48,9 +48,13 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
-	<key>UIBackgroundModes</key>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>NinePlus 需要蓝牙连接九号车辆，读取实时车速、功率、电量等遥测数据，并把仪表画面投射到车机屏幕。</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>NinePlus 需要蓝牙连接九号车辆以读取遥测数据。</string>	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

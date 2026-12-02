@@ -72,10 +72,10 @@ struct ContentView: View {
             .tag(NinebotRootTab.trips)
 
             NavigationStack {
-                NinebotRecordingView(model: model)
+                NinebotTelemetryView()
             }
             .tabItem {
-                Label("记录", systemImage: "gauge.with.dots.needle.67percent")
+                Label("遥测", systemImage: "gauge.with.dots.needle.67percent")
             }
             .tag(NinebotRootTab.recording)
 

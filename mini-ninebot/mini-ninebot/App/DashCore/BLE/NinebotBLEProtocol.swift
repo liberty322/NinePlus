@@ -1,0 +1,448 @@
+// Copyright (c) 2026 Fancy (zyfzsi) <https://github.com/zyfzsi/NinebotDash>
+// SPDX-License-Identifier: GPL-3.0-only
+// Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
+
+import Foundation
+
+/// Supported Ninebot BLE read-only authentication protocol family.
+/// Uses the strictly read-only V2 (`0x5B PRE_COMM -> 0x5D AUTH -> 5A A5`) session protocol without `SET_PWD (0x5C)`.
+public enum NinebotBLEProtocolKind: String, CaseIterable, Codable, Sendable, Identifiable {
+    case v2Auth = "v2_5b5d"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .v2Auth: return "标准模式（默认）"
+        }
+    }
+
+    public var isImplemented: Bool {
+        switch self {
+        case .v2Auth: return true
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = (try? container.decode(String.self)) ?? Self.v2Auth.rawValue
+        self = NinebotBLEProtocolKind(rawValue: raw) ?? .v2Auth
+    }
+}
+
+/// Verified ScreenCastType payload values for Ninebot TFT `0x23:0x71` (`index = 0x00`).
+/// Real-scooter verified: `0x01` opens the H.264 video projection layer directly;
+/// `0x02` (`MapNavi`) opens Ninebot's navigation container on some firmware and is kept as fallback.
+public enum NinebotTFTProjectionMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case simpleNavi = "simple_navi"
+    case mapNavi = "map_navi"
+
+    public var id: String { rawValue }
+
+    public var payloadByte: UInt8 {
+        switch self {
+        case .simpleNavi: return 0x01
+        case .mapNavi: return 0x02
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .simpleNavi: return "标准投屏模式（推荐默认）"
+        case .mapNavi: return "兼容导航模式（备用）"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .simpleNavi: return "标准模式"
+        case .mapNavi: return "兼容模式"
+        }
+    }
+}
+
+/// Closed whitelist of TFT screen projection frames (`dst = 0x23, cmd = 0x71`).
+/// Compile-time closed enum ensures NO arbitrary write register or vehicle control command can be built.
+public enum NinebotTFTProjectionCommand: Equatable, Sendable {
+    /// `idx = 0x00, data = [0x01 | 0x02]` -> Open TFT projection screen.
+    case start(NinebotTFTProjectionMode)
+    /// `idx = 0x00, data = [0x00]` -> Gracefully exit TFT projection screen.
+    case stop
+    /// `idx = 0x30, data = [0x01]` -> Reply to scooter's unsolicited `0x71/0x30` keepalive inquiry.
+    case keepaliveReply
+    /// `idx = 0xFF, data = []` -> Empty-payload ACK to scooter's unsolicited `0x71/0xFF [0x00]` dashboard exit.
+    case exitAck
+
+    public var indexByte: UInt8 {
+        switch self {
+        case .start, .stop: return 0x00
+        case .keepaliveReply: return 0x30
+        case .exitAck: return 0xFF
+        }
+    }
+
+    public var payloadBytes: [UInt8] {
+        switch self {
+        case .start(let mode): return [mode.payloadByte]
+        case .stop: return [0x00]
+        case .keepaliveReply: return [0x01]
+        case .exitAck: return []
+        }
+    }
+
+    /// Only app-initiated `start`/`stop` (`idx = 0x00`) expect an encrypted ACK from TFT `0x23`.
+    /// `keepaliveReply` (`0x30`) and `exitAck` (`0xFF`) are replies to scooter-initiated notifications.
+    public var expectsAck: Bool {
+        switch self {
+        case .start, .stop: return true
+        case .keepaliveReply, .exitAck: return false
+        }
+    }
+
+    public var logDescription: String {
+        switch self {
+        case .start(let mode):
+            return String(format: "开屏(%@, idx=0x00 data=%02X)", mode.shortName, mode.payloadByte)
+        case .stop:
+            return "优雅退屏(idx=0x00 data=00)"
+        case .keepaliveReply:
+            return "探活应答(idx=0x30 data=01)"
+        case .exitAck:
+            return "退屏确认ACK(idx=0xFF data=<空>)"
+        }
+    }
+}
+
+/// Live state of the optional experimental BLE TFT projection trigger (`0x23:0x71`).
+public enum NinebotTFTProjectionState: Equatable, Sendable {
+    case idle
+    case starting(mode: NinebotTFTProjectionMode, attempt: Int, maxAttempts: Int)
+    case active(mode: NinebotTFTProjectionMode, keepaliveReplies: Int)
+    case stopping
+    case dashboardExited
+    case noAckFallback(message: String)
+
+    public var isActiveOrStarting: Bool {
+        switch self {
+        case .starting, .active: return true
+        case .idle, .stopping, .dashboardExited, .noAckFallback: return false
+        }
+    }
+
+    public var statusText: String {
+        switch self {
+        case .idle:
+            return "待命"
+        case .starting(_, let attempt, let maxAttempts):
+            return "正在唤醒仪表投屏（第 \(attempt)/\(maxAttempts) 次）…"
+        case .active(_, let keepaliveReplies):
+            return keepaliveReplies > 0
+                ? "仪表已开屏（运行中）"
+                : "仪表已开屏"
+        case .stopping:
+            return "正在退出仪表投屏…"
+        case .dashboardExited:
+            return "仪表已主动退出投屏"
+        case .noAckFallback(let message):
+            return message
+        }
+    }
+}
+
+public struct NinebotTFTProjectionStats: Equatable, Sendable {
+    public var startAttempts: UInt64 = 0
+    public var acksReceived: UInt64 = 0
+    public var keepaliveInquiriesReceived: UInt64 = 0
+    public var keepaliveRepliesSent: UInt64 = 0
+    public var dashboardExitsReceived: UInt64 = 0
+    public var exitAcksSent: UInt64 = 0
+    public var lastEventSummary: String?
+
+    public init() {}
+}
+
+/// Decoded response to a read-only (`cmd = 0x01`) register query or TFT frame.
+public struct NinebotRegisterResponse: Sendable, Equatable {
+    public let sourceBoard: UInt8
+    public let destinationBoard: UInt8
+    public let command: UInt8
+    public let register: UInt8
+    public let payload: Data
+    public let counter: UInt32
+
+    public init(
+        sourceBoard: UInt8,
+        destinationBoard: UInt8,
+        command: UInt8,
+        register: UInt8,
+        payload: Data,
+        counter: UInt32
+    ) {
+        self.sourceBoard = sourceBoard
+        self.destinationBoard = destinationBoard
+        self.command = command
+        self.register = register
+        self.payload = payload
+        self.counter = counter
+    }
+}
+
+/// Strictly read-only BLE protocol abstraction (`0x5B PRE_COMM -> 0x5D AUTH -> cmd = 0x01` reads + whitelisted `0x23:0x71`).
+/// Deliberately omits `SET_PWD (0x5C)` and all vehicle-control / parameter-write operations.
+public protocol NinebotReadOnlySessionProtocol: AnyObject {
+    var kind: NinebotBLEProtocolKind { get }
+    var isAuthenticated: Bool { get }
+    var lastAuthDiagnosticSummary: String? { get }
+
+    func reset()
+    func makePreCommChallenge(bleBoard: UInt8) throws -> Data
+    func handlePreCommResponse(_ frame: Data, bleBoard: UInt8) throws -> Data
+    func handleAuthResponse(_ frame: Data, bleBoard: UInt8) throws -> NinebotV2HandshakeInfo
+    /// Strictly read-only register read frame (`cmd = 0x01`). Write/control commands are intentionally omitted.
+    func makeReadRegisterFrame(board: UInt8, register: UInt8, readLength: UInt8) throws -> (wire: Data, counter: UInt32)
+    /// Strictly whitelisted TFT screen projection command (`dst = 0x23, cmd = 0x71` only).
+    func makeTFTProjectionFrame(tftBoard: UInt8, command: NinebotTFTProjectionCommand) throws -> (wire: Data, counter: UInt32)
+    func parseEncryptedResponse(_ frame: Data) throws -> NinebotRegisterResponse
+}
+
+public extension NinebotReadOnlySessionProtocol {
+    var lastAuthDiagnosticSummary: String? { nil }
+}
+
+/// Concrete V2 (`0x5B PRE_COMM -> 0x5D AUTH -> 5A A5` encrypted session) strictly read-only protocol implementation.
+public final class NinebotV2ReadOnlySession: NinebotReadOnlySessionProtocol {
+    public let kind: NinebotBLEProtocolKind = .v2Auth
+    public private(set) var isAuthenticated: Bool = false
+    public private(set) var lastAuthDiagnosticSummary: String?
+
+    private let bleName: String
+    private let fallbackSN: String
+    private let bleKeyData: Data
+    private let cipher = NinebotV2SessionCipher()
+
+    private var pendingPreCommIndex: UInt8 = 0
+    private var pendingVehicleSN: Data?
+    private var preCommCompleted: Bool = false
+
+    public init(bleName: String, sn: String, bleKey: Data) throws {
+        let cleanedName = bleName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedSN = sn.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !cleanedName.isEmpty, !cleanedSN.isEmpty else {
+            throw NinebotV2CryptoError.invalidSNLength(0)
+        }
+        guard bleKey.count == 16 || bleKey.count == 32 else {
+            throw NinebotV2CryptoError.invalidKeyLength(bleKey.count)
+        }
+        self.bleName = cleanedName
+        self.fallbackSN = cleanedSN
+        self.bleKeyData = bleKey
+    }
+
+    public func reset() {
+        isAuthenticated = false
+        lastAuthDiagnosticSummary = nil
+        pendingPreCommIndex = 0
+        pendingVehicleSN = nil
+        preCommCompleted = false
+        cipher.reset()
+    }
+
+    public func makePreCommChallenge(bleBoard: UInt8) throws -> Data {
+        reset()
+        cipher.configurePreComm(bleName: bleName)
+        return try cipher.encryptPreComm(bleBoard: bleBoard).wire
+    }
+
+    public func handlePreCommResponse(_ frame: Data, bleBoard: UInt8) throws -> Data {
+        let (plain, _) = try cipher.decryptFrame(frame)
+        let bytes = [UInt8](plain)
+        guard bytes.count >= 7,
+              bytes[3] == bleBoard,
+              bytes[4] == 0x3E,
+              bytes[5] == 0x5B else {
+            lastAuthDiagnosticSummary = "precomm_invalid_frame len=\(bytes.count)"
+            throw NinebotV2CryptoError.invalidFrameHeader
+        }
+        let payloadLen = Int(bytes[2])
+        guard 7 + payloadLen == bytes.count else {
+            lastAuthDiagnosticSummary = "precomm_len_mismatch len=\(bytes.count) declared=\(payloadLen)"
+            throw NinebotV2CryptoError.invalidFrameHeader
+        }
+        let idx = bytes[6]
+        let payload = Data(bytes[7..<(7 + payloadLen)])
+        let snLen = payload.count - 16
+        lastAuthDiagnosticSummary = String(
+            format: "0x5B src=0x%02X idx=%u payload=%dB snLen=%d paired=%@",
+            bytes[3], idx, payload.count, snLen, idx != 0 ? "yes" : "no"
+        )
+        guard payload.count > 16, payload.count <= 80 else {
+            throw NinebotV2CryptoError.invalidPreCommPayload(payload.count)
+        }
+        guard idx != 0 else {
+            throw NinebotV2CryptoError.vehicleNotPaired
+        }
+
+        let authParam = Data(payload.prefix(16))
+        let vehicleSN = Data(payload.dropFirst(16))
+        pendingPreCommIndex = idx
+        pendingVehicleSN = vehicleSN
+        preCommCompleted = true
+
+        try cipher.activateAuthSession(bleKey: bleKeyData, authParam: authParam)
+        return try cipher.encryptAuth(bleBoard: bleBoard, vehicleSN: vehicleSN).wire
+    }
+
+    public func handleAuthResponse(_ frame: Data, bleBoard: UInt8) throws -> NinebotV2HandshakeInfo {
+        guard preCommCompleted, let vehicleSN = pendingVehicleSN else {
+            throw NinebotV2CryptoError.invalidFrameHeader
+        }
+        let (plain, serial) = try cipher.decryptFrame(frame)
+        let bytes = [UInt8](plain)
+        guard bytes.count >= 7,
+              bytes[3] == bleBoard,
+              bytes[4] == 0x3E,
+              bytes[5] == 0x5D else {
+            lastAuthDiagnosticSummary = "auth_invalid_frame len=\(bytes.count) serial=\(serial)"
+            throw NinebotV2CryptoError.invalidFrameHeader
+        }
+        let authIdx = bytes[6]
+        let summary = String(
+            format: "0x5D src=0x%02X idx=%u serial=%u preCommIdx=%u",
+            bytes[3], authIdx, serial, pendingPreCommIndex
+        )
+        lastAuthDiagnosticSummary = summary
+        guard authIdx == 1 else {
+            throw NinebotV2CryptoError.authRejected(index: authIdx)
+        }
+        isAuthenticated = true
+        let decodedSN = Self.printableASCII(vehicleSN) ?? fallbackSN
+        return NinebotV2HandshakeInfo(
+            sn: decodedSN,
+            preCommIndex: pendingPreCommIndex,
+            authIndex: authIdx,
+            diagnosticSummary: summary
+        )
+    }
+
+    public func makeReadRegisterFrame(board: UInt8, register: UInt8, readLength: UInt8) throws -> (wire: Data, counter: UInt32) {
+        guard isAuthenticated else {
+            throw NinebotV2CryptoError.notAuthenticated
+        }
+        return try cipher.encryptRead(board: board, register: register, readLength: readLength)
+    }
+
+    public func makeTFTProjectionFrame(tftBoard: UInt8, command: NinebotTFTProjectionCommand) throws -> (wire: Data, counter: UInt32) {
+        guard isAuthenticated else {
+            throw NinebotV2CryptoError.notAuthenticated
+        }
+        return try cipher.encryptTFTProjectionCommand(tftBoard: tftBoard, command: command)
+    }
+
+    public func parseEncryptedResponse(_ frame: Data) throws -> NinebotRegisterResponse {
+        guard isAuthenticated else {
+            throw NinebotV2CryptoError.notAuthenticated
+        }
+        let (plain, ctr) = try cipher.decryptFrame(frame)
+        let bytes = [UInt8](plain)
+        guard bytes.count >= 7 else {
+            throw NinebotV2CryptoError.frameTooShort(bytes.count)
+        }
+        let payloadLen = Int(bytes[2])
+        guard 7 + payloadLen <= bytes.count else {
+            throw NinebotV2CryptoError.frameTooShort(bytes.count)
+        }
+        return NinebotRegisterResponse(
+            sourceBoard: bytes[3],
+            destinationBoard: bytes[4],
+            command: bytes[5],
+            register: bytes[6],
+            payload: Data(bytes[7..<(7 + payloadLen)]),
+            counter: ctr
+        )
+    }
+
+    private static func printableASCII(_ data: Data) -> String? {
+        guard !data.isEmpty, data.count <= 64 else { return nil }
+        for b in data {
+            guard b >= 0x20 && b <= 0x7E else { return nil }
+        }
+        return String(data: data, encoding: .ascii)
+    }
+}
+
+// MARK: - BLE Notification Stream Reassembler (Split / Coalesced V2 Frames)
+
+/// Reassembles fragmented or coalesced `5A A5` V2 frames (`LEN + 13` bytes, `LEN <= 242`) from BLE NUS notifications.
+public final class NinebotFrameAccumulator {
+    private var buffer = Data()
+    private let maxBufferBytes: Int
+
+    public init(maxBufferBytes: Int = 2048) {
+        self.maxBufferBytes = maxBufferBytes
+    }
+
+    public func reset() {
+        buffer.removeAll(keepingCapacity: true)
+    }
+
+    public func append(_ chunk: Data) {
+        guard !chunk.isEmpty else { return }
+        buffer.append(chunk)
+        if buffer.count > maxBufferBytes {
+            buffer.removeFirst(buffer.count - maxBufferBytes)
+        }
+    }
+
+    /// Extracts at most one complete `5A A5` V2 wire frame (`LEN + 13` bytes).
+    public func extractNextFrame() -> Data? {
+        while buffer.count >= 3 {
+            guard let syncIndex = findSyncHeader(in: buffer) else {
+                // Keep trailing 0x5A in case the next chunk starts with 0xA5
+                if buffer.last == 0x5A {
+                    buffer = Data([0x5A])
+                } else {
+                    buffer.removeAll(keepingCapacity: true)
+                }
+                return nil
+            }
+            if syncIndex > 0 {
+                buffer.removeFirst(syncIndex)
+            }
+            guard buffer.count >= 3 else { return nil }
+            let lenByte = Int(buffer[buffer.startIndex + 2])
+            guard lenByte <= NinebotV2SessionCipher.maxPayloadLength else {
+                // False 0x5A 0xA5 sync inside noise -> advance past 0x5A and resync
+                buffer.removeFirst(1)
+                continue
+            }
+            let totalLength = lenByte + 13
+            guard buffer.count >= totalLength else {
+                return nil
+            }
+            let frame = Data(buffer.prefix(totalLength))
+            buffer.removeFirst(totalLength)
+            return frame
+        }
+        return nil
+    }
+
+    public func feed(_ chunk: Data) -> [Data] {
+        append(chunk)
+        var frames: [Data] = []
+        while let f = extractNextFrame() {
+            frames.append(f)
+        }
+        return frames
+    }
+
+    private func findSyncHeader(in data: Data) -> Int? {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 2 else { return nil }
+        for i in 0..<(bytes.count - 1) {
+            if bytes[i] == 0x5A && bytes[i + 1] == 0xA5 {
+                return i
+            }
+        }
+        return nil
+    }
+}
