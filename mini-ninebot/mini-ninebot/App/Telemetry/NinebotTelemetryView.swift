@@ -585,7 +585,19 @@ struct NinebotCard<Content: View>: View {
     let title: String
     let systemImage: String
     let accessory: AnyView
-    @ViewBuilder let content: Content
+    let content: Content
+
+    init(
+        title: String,
+        systemImage: String,
+        accessory: AnyView,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.accessory = accessory
+        self.content = content()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
