@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import CoreGraphics
+import CryptoKit
 
 /// All listener/session state is confined to queue. UI callbacks are always main-thread.
 final class NativeReceiver {

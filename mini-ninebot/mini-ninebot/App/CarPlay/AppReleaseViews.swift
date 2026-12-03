@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import Combine
 
 @MainActor
 final class ReleaseDownload: NSObject, ObservableObject, URLSessionDownloadDelegate {

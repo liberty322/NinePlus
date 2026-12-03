@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// 春风 CFMOTO 仪表（MotoPlay / EasyConn / PXC）会话。
 ///
