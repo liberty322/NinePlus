@@ -9,7 +9,6 @@ import Foundation
 import UIKit
 
 #if canImport(NinebotDashCore)
-import NinebotDashCore
 #endif
 
 /// Collects vehicular GNSS speed/distance/heading/altitude fused with 50 Hz 6-axis

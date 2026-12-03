@@ -8,7 +8,6 @@ import UIKit
 import UserNotifications
 
 #if canImport(NinebotDashCore)
-import NinebotDashCore
 #endif
 
 /// Posts a lightweight local system notification when a newer GitHub release is detected,

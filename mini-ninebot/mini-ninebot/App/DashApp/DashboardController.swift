@@ -9,9 +9,9 @@ import Foundation
 import Network
 import SwiftUI
 import UIKit
+import Combine
 
 #if canImport(NinebotDashCore)
-import NinebotDashCore
 #endif
 
 /// Isolated 30 FPS preview frame store so updating the rendered CGImage only invalidates

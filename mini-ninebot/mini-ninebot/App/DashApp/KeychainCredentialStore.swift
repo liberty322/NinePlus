@@ -7,7 +7,6 @@ import Foundation
 import Security
 
 #if canImport(NinebotDashCore)
-import NinebotDashCore
 #endif
 
 /// Native iOS Security.framework Keychain store persisting Ninebot BLE credentials (SN + BLE key)
