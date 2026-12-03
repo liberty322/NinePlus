@@ -64,6 +64,7 @@ struct NinebotTelemetryView: View {
     @State private var showPairing = false
     @State private var revealKey = false
     @State private var showLogs = false
+    @State private var showCarPlay = false
 
     var body: some View {
         ScrollView {
@@ -81,13 +82,20 @@ struct NinebotTelemetryView: View {
             .padding(.bottom, 24)
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("记录")
+        .navigationTitle("遥测")
         .navigationBarTitleDisplayMode(.inline)
         .scrollIndicators(.hidden)
         .sheet(isPresented: $showPairing) {
             NinebotPairingSheet { sn, key, name in
                 engine.applyPairedCredential(sn: sn, key: key, name: name)
             }
+        }
+        .onChange(of: engine.castOutput) { _, newValue in
+            showCarPlay = (newValue == .carPlay)
+        }
+        .fullScreenCover(isPresented: $showCarPlay, onDismiss: { engine.endCarPlay() }) {
+            NinebotCarPlayHost { showCarPlay = false }
+                .ignoresSafeArea()
         }
     }
 

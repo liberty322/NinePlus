@@ -26,6 +26,7 @@ import AVFoundation
 enum NinebotCastOutput: String, CaseIterable, Identifiable {
     case off
     case instrument
+    case carPlay
 
     var id: String { rawValue }
 
@@ -33,6 +34,7 @@ enum NinebotCastOutput: String, CaseIterable, Identifiable {
         switch self {
         case .off: return "关闭"
         case .instrument: return "仪表投屏"
+        case .carPlay: return "CarPlay"
         }
     }
 
@@ -40,6 +42,7 @@ enum NinebotCastOutput: String, CaseIterable, Identifiable {
         switch self {
         case .off: return "只在本机显示仪表"
         case .instrument: return "推流到车机屏幕"
+        case .carPlay: return "在本机运行 CarPlay"
         }
     }
 
@@ -47,6 +50,7 @@ enum NinebotCastOutput: String, CaseIterable, Identifiable {
         switch self {
         case .off: return "iphone"
         case .instrument: return "rectangle.on.rectangle"
+        case .carPlay: return "car.fill"
         }
     }
 }
@@ -301,10 +305,21 @@ final class NinebotDashEngine: ObservableObject {
             } else {
                 appendLog("仪表投屏已就绪，连接车辆后自动开屏")
             }
+        case .carPlay:
+            // 与仪表投屏互斥：彻底关掉车机推流通道，CarPlay 只在本机运行
+            client.configureTFTProjection(enabled: false, mode: .simpleNavi)
+            appendLog("已切换到 CarPlay，仪表投屏通道已关闭")
         }
 
         castOutput = output
         store(output.rawValue, Keys.cast)
+    }
+
+    /// CarPlay 会话结束后回到关闭态（互斥保证不会同时占用两路输出）
+    func endCarPlay() {
+        if castOutput == .carPlay {
+            setCastOutput(.off)
+        }
     }
 
     // MARK: - 渲染循环
