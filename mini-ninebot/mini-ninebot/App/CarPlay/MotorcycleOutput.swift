@@ -107,7 +107,7 @@ final class MotorcycleOutput {
                     else if let shouqu { size = try shouqu.start() }
                     else if let yunmo { size = try yunmo.start(local: localAddress, target: targetAddress) }
                     else if let thinker, let device { size = try thinker.start(local: localAddress, target: targetAddress, device: device) }
-                    else { throw ConfigurationError(CWL("请先扫描并选择仪表蓝牙。")) }
+                    else { throw ConfigurationError(CWCWL("请先扫描并选择仪表蓝牙。")) }
                     guard active else { return }
                     queue.sync { encodeWidth = size.0; encodeHeight = size.1 }
                     report("仪表已连接，等待 CarPlay 画面…")
@@ -119,7 +119,7 @@ final class MotorcycleOutput {
                         try erya?.checkHealth(); try kove450RR?.checkHealth(); try yunmo?.checkHealth(); try thinker?.checkHealth(); try shouqu?.checkHealth()
                         let ready = queue.sync { latest != nil }
                         if !ready {
-                            if kove450RR != nil { report(CWL("仪表已连接，等待有效 CarPlay 关键帧…")) }
+                            if kove450RR != nil { report(CWCWL("仪表已连接，等待有效 CarPlay 关键帧…")) }
                             Thread.sleep(forTimeInterval: 0.05); continue
                         }
                         let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
@@ -154,7 +154,7 @@ final class MotorcycleOutput {
                         guard let result else {
                             if kove450RR != nil {
                                 let hasPicture = queue.sync { latest != nil }
-                                report(hasPicture ? CWL("仪表已连接，等待编码器输出…") : CWL("仪表已连接，等待有效 CarPlay 关键帧…"))
+                                report(hasPicture ? CWCWL("仪表已连接，等待编码器输出…") : CWCWL("仪表已连接，等待有效 CarPlay 关键帧…"))
                                 continue
                             }
                             // 仪表已经拉帧，这里保留请求，等一帧可编码画面用关键帧补上。
@@ -213,7 +213,7 @@ final class MotorcycleOutput {
                 decoder?.invalidate(); decoder = nil
                 parameters = VideoParameterSets(codec: .h264); waitingForIDR = true
                 discardKovePicture()
-                report(CWL("视频源格式已改变，等待 H.264 关键帧。"))
+                report(CWCWL("视频源格式已改变，等待 H.264 关键帧。"))
                 requestKeyframe()
             }
         }
@@ -304,7 +304,7 @@ final class MotorcycleOutput {
                 else if kove450RR != nil, picture.contains(where: { (1...5).contains($0[0] & 31) }) {
                     // The decoder completed a picture AU without producing an image.
                     // Parameter-only or metadata-only units may legitimately do that.
-                    throw ConfigurationError(CWL("解码器未输出当前画面"))
+                    throw ConfigurationError(CWCWL("解码器未输出当前画面"))
                 }
             } catch {
                 decoder?.invalidate()

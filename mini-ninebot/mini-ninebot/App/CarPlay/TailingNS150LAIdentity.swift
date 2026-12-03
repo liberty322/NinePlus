@@ -47,7 +47,7 @@ enum NS150LAIdentity {
                 existing = proposed
             } else {
                 guard let winner = try readKeychain() else {
-                    throw TailingError.protocolFailure(CWL("本机身份存储损坏"))
+                    throw TailingError.protocolFailure(CWCWL("本机身份存储损坏"))
                 }
                 existing = winner
             }
@@ -75,8 +75,8 @@ enum NS150LAIdentity {
         var stored: CFTypeRef?
         let status = SecItemCopyMatching(lookup as CFDictionary, &stored)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw TailingError.system(CWL("读取本机身份"), status) }
-        guard let data = stored as? Data else { throw TailingError.protocolFailure(CWL("本机身份存储损坏")) }
+        guard status == errSecSuccess else { throw TailingError.system(CWCWL("读取本机身份"), status) }
+        guard let data = stored as? Data else { throw TailingError.protocolFailure(CWCWL("本机身份存储损坏")) }
         return data
     }
 
@@ -87,7 +87,7 @@ enum NS150LAIdentity {
               let key = SecKeyCreateWithData(bytes as CFData,
                 [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPrivate] as CFDictionary, nil),
               SecKeyGetBlockSize(key) == 128 else {
-            throw TailingError.protocolFailure(CWL("本机身份存储损坏"))
+            throw TailingError.protocolFailure(CWCWL("本机身份存储损坏"))
         }
         return TailingIdentity(key: key, phoneID: id)
     }
@@ -106,7 +106,7 @@ enum NS150LAIdentity {
         item[kSecValueData as String] = data
         let saved = SecItemAdd(item as CFDictionary, nil)
         if saved == errSecDuplicateItem { return false }
-        guard saved == errSecSuccess else { throw TailingError.system(CWL("保存本机身份"), saved) }
+        guard saved == errSecSuccess else { throw TailingError.system(CWCWL("保存本机身份"), saved) }
         return true
     }
 

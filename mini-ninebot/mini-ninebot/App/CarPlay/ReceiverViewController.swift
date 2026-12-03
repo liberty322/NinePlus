@@ -23,7 +23,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let receiverBrowser = TDSCarKitReceiverBrowser()
     private let receiverPicker = UIButton(type: .system)
     private var remoteTarget: TDSCarKitReceiverBrowser.Target?
-    private let modeControl = UISegmentedControl(items: [CWL("接收其他设备"), CWL("本机 CarPlay"), CWL("投送到 iPad")])
+    private let modeControl = UISegmentedControl(items: [CWCWL("接收其他设备"), CWCWL("本机 CarPlay"), CWCWL("投送到 iPad")])
     private let nameField = UITextField()
     private let ipField = UITextField()
     private let ssidField = UITextField()
@@ -35,13 +35,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         // Retain the persisted values so the existing Wi-Fi preference survives this change.
         case carWithin = 0, phone = 1, browser = 2
 
-        var title: String { [CWL("在接收设备上播放"), CWL("由 iPhone 输出"), CWL("随画面传输（Wi-Fi）")][rawValue] }
+        var title: String { [CWCWL("在接收设备上播放"), CWCWL("由 iPhone 输出"), CWCWL("随画面传输（Wi-Fi）")][rawValue] }
 
         var explanation: String {
             switch self {
-            case .carWithin: return CWL("声音由当前接收设备播放，例如 iPad 的扬声器。")
-            case .phone: return CWL("用 iPhone 当前的声音输出。想让车机出声，请先配对并选中车机蓝牙。")
-            case .browser: return CWL("由接收画面的设备播放。画面自动播放后，若网页提示「开启声音」，点一下即可。")
+            case .carWithin: return CWCWL("声音由当前接收设备播放，例如 iPad 的扬声器。")
+            case .phone: return CWCWL("用 iPhone 当前的声音输出。想让车机出声，请先配对并选中车机蓝牙。")
+            case .browser: return CWCWL("由接收画面的设备播放。画面自动播放后，若网页提示「开启声音」，点一下即可。")
             }
         }
     }
@@ -67,13 +67,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let videoOutputSwitch = UISwitch()
     private let videoOutputPortField = UITextField()
     private let secureVideoOutputPortField = UITextField()
-    private let httpsMode = ChoiceMenu(items: [CWL("本地 IP"), "sslip.io", "DuckDNS"])
+    private let httpsMode = ChoiceMenu(items: [CWCWL("本地 IP"), "sslip.io", "DuckDNS"])
     private let httpsDomainField = UITextField()
     private let httpsTokenField = UITextField()
     private let httpsStatus = StatusLabel()
     private let portStatus = StatusLabel()
     private let pictureInPictureButton = UIButton(type: .system)
-    private let driveControl = ChoiceMenu(items: [CWL("左舵"), CWL("右舵")])
+    private let driveControl = ChoiceMenu(items: [CWCWL("左舵"), CWCWL("右舵")])
     private let networkSummary = UILabel()
     private let locationManager = CLLocationManager()
     private var awaitingNetworkPermission = false
@@ -83,18 +83,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// The settings sheet while it is shown.
     private weak var settingsNavigation: UINavigationController?
     private let transportProbeButton = UIButton(type: .system)
-    private let orientationControl = ChoiceMenu(items: [CWL("横屏"), CWL("竖屏")])
+    private let orientationControl = ChoiceMenu(items: [CWCWL("横屏"), CWCWL("竖屏")])
     private let wifiPathMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
     private var networkStartupTask: Task<Void, Never>?
     private var waitingForNetwork = false
     private var networkRestartCount = 0
     private var localStartupID: UUID?
-    private let aspectRatioControl = ChoiceMenu(items: [CWL("预设比例")] + ReceiverConfiguration.aspectRatios.map(\.title))
+    private let aspectRatioControl = ChoiceMenu(items: [CWCWL("预设比例")] + ReceiverConfiguration.aspectRatios.map(\.title))
     private let resolutionControl = ChoiceMenu(items: ReceiverConfiguration.resolutions.map { "\($0.label)（\($0.width)×\($0.height)）" })
-    private let frameRateControl = ChoiceMenu(items: [CWL("自动"), "30 FPS", "60 FPS"])
-    private let codecControl = ChoiceMenu(items: [CWL("自动"), "H.264", "H.265"])
+    private let frameRateControl = ChoiceMenu(items: [CWCWL("自动"), "30 FPS", "60 FPS"])
+    private let codecControl = ChoiceMenu(items: [CWCWL("自动"), "H.264", "H.265"])
     /// 0 = follow the head unit's screen, 1 = the fixed resolution.
-    private let sizeModeControl = ChoiceMenu(items: [CWL("跟随车机"), CWL("固定尺寸")])
+    private let sizeModeControl = ChoiceMenu(items: [CWCWL("跟随车机"), CWCWL("固定尺寸")])
     private let iconSizeControl = ChoiceMenu(items: ReceiverConfiguration.iconSizes.map { "\($0.title)（\($0.widthMM) mm）" })
     private let autoRestartSwitch = UISwitch()
     private let performanceControl = ChoiceMenu(items: BrowserPerformance.allCases.map(\.title))
@@ -104,7 +104,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var customVehicleIcon: Data? { UserDefaults.standard.data(forKey: Self.customVehicleIconKey) }
     private var importingVehicleIcon = false
     /// 0 = off, 1 = when leaving the app, 2 = as soon as CarPlay shows.
-    private let pictureInPictureTiming = ChoiceMenu(items: [CWL("关闭"), CWL("离开 App 时"), CWL("出画面后立即")])
+    private let pictureInPictureTiming = ChoiceMenu(items: [CWCWL("关闭"), CWCWL("离开 App 时"), CWCWL("出画面后立即")])
     private var didRequestImmediatePiP = false
     /// What the running session was started with; compared against what the head unit reports.
     private var liveDisplay: DisplayPlan?
@@ -114,7 +114,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var screenAdaptation: DispatchWorkItem?
     /// Automatic restarts for lighter settings in this connection; at most two.
     private var autoRestarts = 0
-    /// 0 = normal, 1 = 30 FPS, 2 = also at most 720p. Raised by CWL("自动重启") when a browser keeps hitching.
+    /// 0 = normal, 1 = 30 FPS, 2 = also at most 720p. Raised by CWCWL("自动重启") when a browser keeps hitching.
     private var lightLevel = 0
     private var restartingAutomatically = false
     private var pendingRestartReason: String?
@@ -232,11 +232,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         cfmotoCardStatus.text = message
     }
     private let ninebotCard = UIStackView()
-    private static let ninebotVehicleInstructions = CWL("让 iPhone 加入仪表 Wi-Fi。配对并选择车辆后，CarWithin 会在启动投屏时自动开启仪表导航。")
+    private static let ninebotVehicleInstructions = CWCWL("让 iPhone 加入仪表 Wi-Fi。配对并选择车辆后，CarWithin 会在启动投屏时自动开启仪表导航。")
     private var ninebotInstructions: String {
         return outputMode == .ninebot
-            ? CWL("连接仪表 Wi-Fi，先启动本机 CarPlay。没有画面时，再到九号出行开启投屏导航。")
-            : CWL("加入仪表 Wi-Fi 后，先在这里启动 CarPlay，再到九号出行开启投屏导航，并让九号出行留在后台。")
+            ? CWCWL("连接仪表 Wi-Fi，先启动本机 CarPlay。没有画面时，再到九号出行开启投屏导航。")
+            : CWCWL("加入仪表 Wi-Fi 后，先在这里启动 CarPlay，再到九号出行开启投屏导航，并让九号出行留在后台。")
     }
     private let ninebotCardStatus = UILabel()
     private let ninebotStatus = StatusLabel()
@@ -273,10 +273,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         ninebotQuickRePairButton.isHidden = !hasSelected
         guard hasSelected else { return }
         if ninebotVehicle.isPairing {
-            ninebotQuickRePairButton.configuration?.title = CWL("取消配对")
+            ninebotQuickRePairButton.configuration?.title = CWCWL("取消配对")
             ninebotQuickRePairButton.isEnabled = !running && !waitingForNetwork
         } else {
-            ninebotQuickRePairButton.configuration?.title = CWL("一键重新配对（按 P 键）")
+            ninebotQuickRePairButton.configuration?.title = CWCWL("一键重新配对（按 P 键）")
             ninebotQuickRePairButton.isEnabled = !running && !waitingForNetwork && ninebotVehicle.canQuickRePair
         }
     }
@@ -337,23 +337,23 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         var title: String {
             switch self {
-            case .browser: return CWL("浏览器")
+            case .browser: return CWCWL("浏览器")
             case .carLife: return "CarLife"
             case .airPlay: return "AirPlay"
-            case .ninebot43: return CWL("九号 4.3 寸")
-            case .ninebot: return CWL("九号 5 寸")
-            case .ninebotSeven: return CWL("九号 7 寸")
-            case .tailing: return CWL("台铃 4.3 寸")
+            case .ninebot43: return CWCWL("九号 4.3 寸")
+            case .ninebot: return CWCWL("九号 5 寸")
+            case .ninebotSeven: return CWCWL("九号 7 寸")
+            case .tailing: return CWCWL("台铃 4.3 寸")
             case .zxmoto25: return "张雪 500RR（25）"
             case .zxmoto26: return "张雪 500RR（26）"
-            case .zeehoAE4i: return CWL("极核 AE4i Pro+ 6.2 寸")
+            case .zeehoAE4i: return CWCWL("极核 AE4i Pro+ 6.2 寸")
             case .zeehoAE5i: return "极核 AE5i Pro 6.2 寸"
-            case .zeeho: return CWL("极核 AE4 MAX2+ 6.2 寸")
-            case .zeehoSEPlus: return CWL("极核 SE+ 5/5.5 寸")
-            case .qjSaisai450: return CWL("钱江 赛 450 / 骁 650") + CWL("（实验）")
-            case .zeehoAE2: return CWL("极核 AE2 Pro 5 寸")
-            case .cfmoto5: return CWL("春风 5 寸")
-            case .cfmoto62: return CWL("春风 6.2 寸")
+            case .zeeho: return CWCWL("极核 AE4 MAX2+ 6.2 寸")
+            case .zeehoSEPlus: return CWCWL("极核 SE+ 5/5.5 寸")
+            case .qjSaisai450: return CWCWL("钱江 赛 450 / 骁 650") + CWCWL("（实验）")
+            case .zeehoAE2: return CWCWL("极核 AE2 Pro 5 寸")
+            case .cfmoto5: return CWCWL("春风 5 寸")
+            case .cfmoto62: return CWCWL("春风 6.2 寸")
             default: return motorcycleProfile?.menuTitle ?? ""
             }
         }
@@ -534,7 +534,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = .systemGroupedBackground
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "gearshape.fill"), style: .plain, target: self, action: #selector(toggleSettings))
-        navigationItem.rightBarButtonItem?.accessibilityLabel = CWL("设置")
+        navigationItem.rightBarButtonItem?.accessibilityLabel = CWCWL("设置")
         locationManager.delegate = self
         heading.font = .systemFont(ofSize: 32, weight: .bold)
         heading.numberOfLines = 0
@@ -556,7 +556,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         channelField.text = String(Int(selectedPreset?.channel ?? UInt8(UserDefaults.standard.object(forKey: "wifiChannel") as? Int ?? 36)))
         openNetworkSwitch.isOn = selectedPreset?.isOpen ?? false
         channelField.keyboardType = .numberPad
-        channelField.placeholder = CWL("默认 36，一般无需修改")
+        channelField.placeholder = CWCWL("默认 36，一般无需修改")
         bluetoothSetupSwitch.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         modeControl.selectedSegmentIndex = UIDevice.current.userInterfaceIdiom == .phone ? 1 : 0
         modeControl.isHidden = UIDevice.current.userInterfaceIdiom == .phone
@@ -603,7 +603,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         applyAppearance()
         refreshVideoOutputSummary()
 
-        startButton.configuration = .filled(); startButton.setTitle(CWL("启动本机 CarPlay"), for: .normal)
+        startButton.configuration = .filled(); startButton.setTitle(CWCWL("启动本机 CarPlay"), for: .normal)
         startButton.addTarget(self, action: #selector(toggleReceiver), for: .touchUpInside)
         startButton.configuration?.cornerStyle = .large
         startButton.configuration?.image = UIImage(systemName: "play.fill")
@@ -614,7 +614,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let browserIcon = UIImageView(image: UIImage(systemName: "globe"))
         browserIcon.tintColor = .systemGreen; browserIcon.contentMode = .scaleAspectFit
         browserIcon.widthAnchor.constraint(equalToConstant: 22).isActive = true
-        let browserTitle = UILabel(); browserTitle.text = CWL("局域网浏览器访问")
+        let browserTitle = UILabel(); browserTitle.text = CWCWL("局域网浏览器访问")
         browserTitle.font = .preferredFont(forTextStyle: .headline); browserTitle.adjustsFontForContentSizeCategory = true
         let browserHeader = UIStackView(arrangedSubviews: [browserIcon, browserTitle])
         browserHeader.spacing = 8; browserHeader.alignment = .center
@@ -626,7 +626,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         browserCopyButton.configuration = .tinted()
         browserCopyButton.configuration?.image = UIImage(systemName: "doc.on.doc")
         browserCopyButton.configuration?.imagePadding = 6
-        browserCopyButton.setTitle(CWL("复制"), for: .normal)
+        browserCopyButton.setTitle(CWCWL("复制"), for: .normal)
         browserCopyButton.addTarget(self, action: #selector(copyVideoURL), for: .touchUpInside)
         browserCopyButton.setContentHuggingPriority(.required, for: .horizontal)
         browserCopyButton.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -637,7 +637,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         secureBrowserCopyButton.configuration = .tinted()
         secureBrowserCopyButton.configuration?.image = UIImage(systemName: "doc.on.doc")
         secureBrowserCopyButton.configuration?.imagePadding = 6
-        secureBrowserCopyButton.setTitle(CWL("复制"), for: .normal)
+        secureBrowserCopyButton.setTitle(CWCWL("复制"), for: .normal)
         secureBrowserCopyButton.addTarget(self, action: #selector(copySecureVideoURL), for: .touchUpInside)
         secureBrowserCopyButton.setContentHuggingPriority(.required, for: .horizontal)
         secureBrowserCopyButton.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -645,7 +645,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         secureBrowserRow.addArrangedSubview(secureBrowserCopyButton)
         secureBrowserRow.spacing = 10; secureBrowserRow.alignment = .center
         var disclosure = UIButton.Configuration.plain()
-        disclosure.title = CWL("HTTPS（低延迟）")
+        disclosure.title = CWCWL("HTTPS（低延迟）")
         disclosure.imagePlacement = .trailing
         disclosure.imagePadding = 6
         disclosure.contentInsets = .zero
@@ -658,28 +658,28 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             return label
         }
         browserCard.addArrangedSubview(browserHeader)
-        browserCard.addArrangedSubview(caption(CWL("兼容模式（HTTP）")))
+        browserCard.addArrangedSubview(caption(CWCWL("兼容模式（HTTP）")))
         browserCard.addArrangedSubview(urlRow)
         browserCard.addArrangedSubview(secureBrowserDisclosure)
         browserCard.addArrangedSubview(secureBrowserRow)
         browserCard.addArrangedSubview(browserViewersLabel)
         configureOutputCard(browserCard)
         stack.addArrangedSubview(browserCard)
-        configureConnectionCard(carLifeCard, title: CWL("CarLife 连接"), symbol: "car.rear.fill", color: .systemGreen,
-            instructions: CWL("让车机和 iPhone 连同一个 Wi-Fi。打开车机上的 CarLife，再启动本机 CarPlay。"),
+        configureConnectionCard(carLifeCard, title: CWCWL("CarLife 连接"), symbol: "car.rear.fill", color: .systemGreen,
+            instructions: CWCWL("让车机和 iPhone 连同一个 Wi-Fi。打开车机上的 CarLife，再启动本机 CarPlay。"),
             status: carLifeCardStatus)
         let carLifeSettings = UIButton(type: .system)
         carLifeSettings.configuration = .tinted()
-        carLifeSettings.configuration?.title = CWL("连接设置")
+        carLifeSettings.configuration?.title = CWCWL("连接设置")
         carLifeSettings.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
         carLifeCard.addArrangedSubview(carLifeSettings)
         stack.addArrangedSubview(carLifeCard)
 
         configureConnectionCard(zeehoCard, title: "极核仪表连接", symbol: "scooter", color: .systemBlue,
-            instructions: CWL("先在 CarWithin 点“启动本机 CarPlay”。若仪表没出画，保持 CarWithin 运行，再去极核 APP 打开仪表投屏导航。仪表出画后立刻切回或划掉极核 APP。"), status: zeehoCardStatus)
+            instructions: CWCWL("先在 CarWithin 点“启动本机 CarPlay”。若仪表没出画，保持 CarWithin 运行，再去极核 APP 打开仪表投屏导航。仪表出画后立刻切回或划掉极核 APP。"), status: zeehoCardStatus)
         let zeehoSettings = UIButton(type: .system)
         zeehoSettings.configuration = .tinted()
-        zeehoSettings.configuration?.title = CWL("连接设置")
+        zeehoSettings.configuration?.title = CWCWL("连接设置")
         zeehoSettings.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
         zeehoCard.addArrangedSubview(zeehoSettings)
         stack.addArrangedSubview(zeehoCard)
@@ -688,18 +688,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             instructions: "让 iPhone 加入春风仪表 Wi-Fi，打开仪表投屏后启动 CarPlay。春风使用独立 PXC 会话（TCP 10920/10921/10922 + 10930 通知），由仪表回连后再逐帧拉画面。", status: cfmotoCardStatus)
         let cfmotoSettings = UIButton(type: .system)
         cfmotoSettings.configuration = .tinted()
-        cfmotoSettings.configuration?.title = CWL("连接设置")
+        cfmotoSettings.configuration?.title = CWCWL("连接设置")
         cfmotoSettings.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
         cfmotoCard.addArrangedSubview(cfmotoSettings)
         stack.addArrangedSubview(cfmotoCard)
-        configureConnectionCard(motorcycleCard, title: CWL("摩托车仪表连接"), symbol: "scooter", color: .systemTeal,
-            instructions: CWL("加入仪表 Wi-Fi 后启动 CarPlay。车型说明和连接参数可在输出设置中查看。"), status: motorcycleCardStatus)
+        configureConnectionCard(motorcycleCard, title: CWCWL("摩托车仪表连接"), symbol: "scooter", color: .systemTeal,
+            instructions: CWCWL("加入仪表 Wi-Fi 后启动 CarPlay。车型说明和连接参数可在输出设置中查看。"), status: motorcycleCardStatus)
         let motorcycleSettings = UIButton(type: .system)
-        motorcycleSettings.configuration = .tinted(); motorcycleSettings.configuration?.title = CWL("连接设置")
+        motorcycleSettings.configuration = .tinted(); motorcycleSettings.configuration?.title = CWCWL("连接设置")
         motorcycleSettings.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
         motorcycleCard.addArrangedSubview(motorcycleSettings); stack.addArrangedSubview(motorcycleCard)
 
-        ninebotCardInstructions = configureConnectionCard(ninebotCard, title: CWL("九号仪表连接"), symbol: "scooter", color: .systemBlue,
+        ninebotCardInstructions = configureConnectionCard(ninebotCard, title: CWCWL("九号仪表连接"), symbol: "scooter", color: .systemBlue,
             instructions: ninebotInstructions, status: ninebotCardStatus)
         ninebotVehicleStatus.font = .preferredFont(forTextStyle: .footnote)
         ninebotVehicleStatus.adjustsFontForContentSizeCategory = true
@@ -708,15 +708,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         ninebotCard.addArrangedSubview(ninebotVehicleStatus)
         let ninebotSettings = UIButton(type: .system)
         ninebotSettings.configuration = .tinted()
-        ninebotSettings.configuration?.title = CWL("连接设置")
+        ninebotSettings.configuration?.title = CWCWL("连接设置")
         ninebotSettings.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
         ninebotCard.addArrangedSubview(ninebotSettings)
         ninebotVehicleButton.configuration = .tinted()
-        ninebotVehicleButton.configuration?.title = CWL("车辆配对")
+        ninebotVehicleButton.configuration?.title = CWCWL("车辆配对")
         ninebotVehicleButton.addAction(UIAction { [weak self] _ in self?.revealSettings(vehicle: true) }, for: .touchUpInside)
         ninebotCard.addArrangedSubview(ninebotVehicleButton)
         ninebotQuickRePairButton.configuration = .tinted()
-        ninebotQuickRePairButton.configuration?.title = CWL("一键重新配对（按 P 键）")
+        ninebotQuickRePairButton.configuration?.title = CWCWL("一键重新配对（按 P 键）")
         ninebotQuickRePairButton.addAction(UIAction { [weak self] _ in
             guard let self, self.supportsNinebotVehicle, !self.running, !self.waitingForNetwork,
                   let connection = self.ninebotVehicle else { return }
@@ -728,21 +728,21 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         ninebotQuickRePairButton.isHidden = true
         ninebotVehicleStatus.isHidden = true
         stack.addArrangedSubview(ninebotCard)
-        configureConnectionCard(tailingCard, title: CWL("台铃 4.3 寸连接"), symbol: "scooter", color: .systemOrange,
-            instructions: CWL("iPhone 加入仪表的 Wi-Fi，打开仪表投屏，再启动本机 CarPlay。画面在仪表上显示，操作在 iPhone 上完成。"),
+        configureConnectionCard(tailingCard, title: CWCWL("台铃 4.3 寸连接"), symbol: "scooter", color: .systemOrange,
+            instructions: CWCWL("iPhone 加入仪表的 Wi-Fi，打开仪表投屏，再启动本机 CarPlay。画面在仪表上显示，操作在 iPhone 上完成。"),
             status: tailingCardStatus)
         let tailingSettings = UIButton(type: .system)
         tailingSettings.configuration = .tinted()
-        tailingSettings.configuration?.title = CWL("连接设置")
+        tailingSettings.configuration?.title = CWCWL("连接设置")
         tailingSettings.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
         tailingCard.addArrangedSubview(tailingSettings)
         stack.addArrangedSubview(tailingCard)
 
-        configureConnectionCard(airPlayCard, title: CWL("AirPlay 连接"), symbol: "airplayvideo", color: .systemBlue,
-            instructions: CWL("接收设备与 iPhone 连同一 Wi-Fi。启动 CarPlay 后，可在这里选择设备。"),
+        configureConnectionCard(airPlayCard, title: CWCWL("AirPlay 连接"), symbol: "airplayvideo", color: .systemBlue,
+            instructions: CWCWL("接收设备与 iPhone 连同一 Wi-Fi。启动 CarPlay 后，可在这里选择设备。"),
             status: airPlayCardStatus)
         let routeTitle = UILabel()
-        routeTitle.text = CWL("选择 AirPlay 设备")
+        routeTitle.text = CWCWL("选择 AirPlay 设备")
         routeTitle.font = .preferredFont(forTextStyle: .body)
         routeTitle.adjustsFontForContentSizeCategory = true
         routeTitle.numberOfLines = 0
@@ -762,7 +762,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         routeRow.spacing = 8
         airPlayCard.addArrangedSubview(routeRow)
         airPlayRetryButton.configuration = .tinted()
-        airPlayRetryButton.configuration?.title = CWL("重试 AirPlay")
+        airPlayRetryButton.configuration?.title = CWCWL("重试 AirPlay")
         airPlayRetryButton.addAction(UIAction { [weak self] _ in self?.retryAirPlayTransport() }, for: .touchUpInside)
         airPlayRetryButton.isHidden = true
         airPlayCard.addArrangedSubview(airPlayRetryButton)
@@ -783,11 +783,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         videoActions.addArrangedSubview(pictureInPictureButton)
         videoActions.axis = .horizontal; videoActions.distribution = .fillEqually; videoActions.spacing = 10
         fullscreenButton.configuration = .borderedProminent()
-        fullscreenButton.setTitle(CWL("全屏显示"), for: .normal)
+        fullscreenButton.setTitle(CWCWL("全屏显示"), for: .normal)
         fullscreenButton.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
         fullscreenButton.addTarget(self, action: #selector(showFullscreen), for: .touchUpInside)
         pictureInPictureButton.configuration = .bordered()
-        pictureInPictureButton.setTitle(CWL("画中画"), for: .normal)
+        pictureInPictureButton.setTitle(CWCWL("画中画"), for: .normal)
         pictureInPictureButton.setImage(UIImage(systemName: "pip.enter"), for: .normal)
         pictureInPictureButton.addTarget(self, action: #selector(startPictureInPicture), for: .touchUpInside)
         videoActions.isHidden = true
@@ -833,20 +833,20 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 try self.videoSurface.enqueue(accessUnit: data, codec: codec)
                 if !self.displayedVideo {
                     self.inlineVideoContainer.isHidden = false
-                    self.displayedVideo = true; self.statusLabel.text = CWL("正在显示 CarPlay")
+                    self.displayedVideo = true; self.statusLabel.text = CWCWL("正在显示 CarPlay")
                     self.clearStartupHint()
                     self.networkStartupTask?.cancel()
                     self.networkStartupTask = nil
                     self.videoActions.isHidden = false; self.controlBar.isHidden = false
                     self.pictureInPictureButton.isHidden = self.pausesLocalPreviewWhenInactive
-                    self.log(CWL("视频已送入本机显示层"))
+                    self.log(CWCWL("视频已送入本机显示层"))
                     if UIDevice.current.userInterfaceIdiom == .pad { self.showFullscreen() }
                     self.updatePictureInPicturePolicy()
                 }
                 self.pictureInPicture.sourceMayBeReady()
             } catch {
-                self.statusLabel.text = CWL("视频显示异常")
-                self.log(CWL("视频显示失败：{1}", [String(describing: error.localizedDescription)]))
+                self.statusLabel.text = CWCWL("视频显示异常")
+                self.log(CWCWL("视频显示失败：{1}", [String(describing: error.localizedDescription)]))
             }
         }
         antBMS.onLog = { [weak self] in self?.log($0) }
@@ -899,7 +899,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         receiver.onBrowserStruggling = { [weak self] peer, reason in self?.browserStruggling(peer: peer, reason: reason) }
         receiver.onCarUIRequested = { [weak self] in
             guard let self else { return }
-            self.log(CWL("在 CarPlay 中点按了 CarWithin 车辆按钮"))
+            self.log(CWCWL("在 CarPlay 中点按了 CarWithin 车辆按钮"))
             self.hideFullscreen(); self.revealSettings()
         }
         receiver.onAirPlayReady = { [weak self] id in
@@ -918,7 +918,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if UIApplication.shared.applicationState == .background {
                 if !self.keepAlive.isRunning { self.stop() }
             } else {
-                self.statusLabel.text = CWL("画中画未开启，可点「画中画」重试")
+                self.statusLabel.text = CWCWL("画中画未开启，可点「画中画」重试")
             }
         }
         pictureInPicture.onStopped = { [weak self] in
@@ -940,7 +940,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         bluetooth.onAdvertising = { [weak self] in
             guard let self, self.running else { return }
-            self.statusLabel.text = CWL("蓝牙广播已开启，正在等待 iPhone")
+            self.statusLabel.text = CWCWL("蓝牙广播已开启，正在等待 iPhone")
         }
         controlBrowser.onLog = { [weak self] in self?.log($0) }
         receiverBrowser.onLog = { [weak self] in self?.log($0) }
@@ -949,7 +949,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if let selected = self.remoteTarget, !targets.contains(selected) { self.remoteTarget = nil }
             self.receiverPicker.isEnabled = !targets.isEmpty
             self.receiverPicker.setTitle(self.remoteTarget.map { "\($0.name) · \($0.address)" }
-                ?? (targets.isEmpty ? CWL("正在搜索 iPad 接收端…") : CWL("选择 iPad 接收端")), for: .normal)
+                ?? (targets.isEmpty ? CWCWL("正在搜索 iPad 接收端…") : CWCWL("选择 iPad 接收端")), for: .normal)
             self.receiverPicker.menu = UIMenu(children: targets.map { target in
                 UIAction(title: target.name, subtitle: "\(target.address):\(target.port)") { [weak self] _ in
                     self?.remoteTarget = target
@@ -960,9 +960,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         sameDevice.onStage = { [weak self] message in
             guard let self, self.running, !self.displayedVideo else { return }
             if self.modeControl.selectedSegmentIndex == 2 {
-                self.statusLabel.text = CWL("正在连接 iPad…")
+                self.statusLabel.text = CWCWL("正在连接 iPad…")
             } else {
-                self.statusLabel.text = CWL("正在连接 CarPlay…")
+                self.statusLabel.text = CWCWL("正在连接 CarPlay…")
                 self.scheduleStartupHint()
             }
         }
@@ -986,11 +986,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         loadWiFiPassword()
         modeChanged()
         #if targetEnvironment(macCatalyst)
-        log(CWL("正在 Mac Catalyst 上运行原生 UIKit 接收端"))
+        log(CWCWL("正在 Mac Catalyst 上运行原生 UIKit 接收端"))
         #elseif targetEnvironment(simulator)
-        log(CWL("模拟器无法验证蓝牙和 CoreAccessories 真机能力"))
+        log(CWCWL("模拟器无法验证蓝牙和 CoreAccessories 真机能力"))
         #else
-        log(CWL("正在 iPhone/iPad 真机上运行"))
+        log(CWCWL("正在 iPhone/iPad 真机上运行"))
         #endif
         NotificationCenter.default.addObserver(self, selector: #selector(willResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(becameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -1025,20 +1025,20 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let channelText = channelField.text ?? ""
         let channel = channelText.isEmpty ? UInt8(36) : UInt8(channelText)
         guard !ssid.isEmpty, ssid.utf8.count <= 32, let channel, (1...196).contains(channel) else {
-            passwordStatus.text = CWL("请输入有效的 Wi-Fi 名称和 1–196 的兼容信道。"); return false
+            passwordStatus.text = CWCWL("请输入有效的 Wi-Fi 名称和 1–196 的兼容信道。"); return false
         }
         let password = openNetworkSwitch.isOn ? "" : (passwordField.text ?? "")
         guard openNetworkSwitch.isOn || (8...63).contains(password.utf8.count) else {
-            passwordStatus.text = CWL("Wi-Fi 密码需要 8–63 字节。"); return false
+            passwordStatus.text = CWCWL("Wi-Fi 密码需要 8–63 字节。"); return false
         }
         do {
             try WiFiCredentials.save(password, for: ssid)
             WiFiPresetStore.upsert(ssid: ssid, channel: channel, isOpen: openNetworkSwitch.isOn)
             passwordStatus.text = WiFiCredentials.isTemporary(for: ssid)
-                ? WiFiCredentials.temporaryNotice : CWL("已保存 Wi-Fi 预设“{1}”", [String(describing: ssid)])
+                ? WiFiCredentials.temporaryNotice : CWCWL("已保存 Wi-Fi 预设“{1}”", [String(describing: ssid)])
             refreshWiFiPresetMenu()
             return true
-        } catch { passwordStatus.text = CWL("保存 Wi-Fi 预设失败：{1}", [String(describing: error.localizedDescription)]); return false }
+        } catch { passwordStatus.text = CWCWL("保存 Wi-Fi 预设失败：{1}", [String(describing: error.localizedDescription)]); return false }
     }
     @objc private func displaySettingChanged() {
         guard !running else { return }
@@ -1061,11 +1061,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
     private var selectedPerformance: BrowserPerformance { BrowserPerformance.allCases[max(0, performanceControl.selectedSegmentIndex)] }
     private var followsCarScreen: Bool { sizeModeControl.selectedSegmentIndex == 0 }
-    /// The screen CWL("跟随车机") sizes for: reported in this run, else the ticked or latest saved one.
+    /// The screen CWCWL("跟随车机") sizes for: reported in this run, else the ticked or latest saved one.
     private var targetScreen: CarScreen? { outputMode == .browser ? reportedScreen ?? CarScreenStore.preferred() : nil }
 
     /// Size, frame rate and codec for the next session from the settings, the known head-unit
-    /// screen and any lighter level chosen by CWL("自动重启").
+    /// screen and any lighter level chosen by CWCWL("自动重启").
     private func zeehoSourceSize(for profile: TailingDisplayProfile) -> InstrumentFrameSize {
         if outputMode == .qjSaisai450 { return .init(width: 800, height: 400) }
         return profile == .zeehoSEPlus ? selectedZeehoCanvas.size : profile.preferredSize
@@ -1264,9 +1264,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         return portNumber(secureVideoOutputPortField.text)
     }
     private var browserPortError: String? {
-        guard let browserPort else { return CWL("HTTP 端口请输入 1–65535。") }
-        guard let secureBrowserPort else { return CWL("HTTPS 端口请输入 1–65535，或留空使用默认值。") }
-        guard browserPort != secureBrowserPort else { return CWL("HTTP 和 HTTPS 端口不能相同。") }
+        guard let browserPort else { return CWCWL("HTTP 端口请输入 1–65535。") }
+        guard let secureBrowserPort else { return CWCWL("HTTPS 端口请输入 1–65535，或留空使用默认值。") }
+        guard browserPort != secureBrowserPort else { return CWCWL("HTTP 和 HTTPS 端口不能相同。") }
         return nil
     }
     private var browserURL: String? {
@@ -1321,10 +1321,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func refreshBrowserAddressLabels() {
-        let unavailable = CWL("未连接 Wi-Fi")
-        browserURLLabel.text = browserURL ?? (browserPort == nil ? CWL("HTTP 端口无效") : unavailable)
+        let unavailable = CWCWL("未连接 Wi-Fi")
+        browserURLLabel.text = browserURL ?? (browserPort == nil ? CWCWL("HTTP 端口无效") : unavailable)
         browserCopyButton.isEnabled = browserURL != nil
-        secureBrowserURLLabel.text = secureBrowserURL ?? (browserPortError == nil ? unavailable : CWL("请检查 HTTPS 端口"))
+        secureBrowserURLLabel.text = secureBrowserURL ?? (browserPortError == nil ? unavailable : CWCWL("请检查 HTTPS 端口"))
         secureBrowserCopyButton.isEnabled = secureBrowserURL != nil
     }
 
@@ -1335,11 +1335,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if outputMode == .airPlay {
             videoOutputPortField.isEnabled = !running
             if !running {
-                updateAirPlayStatus(browserPort == nil ? CWL("播放端口请输入 1–65535。") : CWL("等待启动 CarPlay。"))
+                updateAirPlayStatus(browserPort == nil ? CWCWL("播放端口请输入 1–65535。") : CWCWL("等待启动 CarPlay。"))
             }
         }
         secureVideoOutputPortField.placeholder = String(defaultSecurePort)
-        portStatus.text = browserPortError ?? (running ? CWL("停止 CarPlay 后可修改端口。") : CWL("启动 CarPlay 后即可打开上方地址。"))
+        portStatus.text = browserPortError ?? (running ? CWCWL("停止 CarPlay 后可修改端口。") : CWCWL("启动 CarPlay 后即可打开上方地址。"))
         let showsLocalOutput = modeControl.selectedSegmentIndex != 2
         zeehoCard.isHidden = !showsLocalOutput || outputMode.zeehoProfile == nil
         if !running {
@@ -1355,17 +1355,17 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             updateCfmotoStatus("等待启动 CarPlay · 仪表 IP：\(cfmotoAddressField.text?.isEmpty == false ? cfmotoAddressField.text! : "自动取网关")")
         }
         tailingCard.isHidden = !showsLocalOutput || outputMode != .tailing
-        if !running { updateTailingStatus(CWL("等待启动 CarPlay · 仪表 IP：{1}", [String(describing: tailingAddressField.text ?? "192.168.1.1")])) }
+        if !running { updateTailingStatus(CWCWL("等待启动 CarPlay · 仪表 IP：{1}", [String(describing: tailingAddressField.text ?? "192.168.1.1")])) }
         carLifeCard.isHidden = !showsLocalOutput || outputMode != .carLife
         airPlayCard.isHidden = !showsLocalOutput || outputMode != .airPlay
         browserCard.isHidden = outputMode != .browser || !videoOutputSwitch.isOn
         guard outputMode == .browser, videoOutputSwitch.isOn else { return }
         refreshBrowserAddressLabels()
         secureBrowserDisclosure.configuration?.image = UIImage(systemName: httpsExpanded ? "chevron.up" : "chevron.down")
-        secureBrowserDisclosure.accessibilityValue = httpsExpanded ? CWL("已展开") : CWL("已折叠")
+        secureBrowserDisclosure.accessibilityValue = httpsExpanded ? CWCWL("已展开") : CWCWL("已折叠")
         secureBrowserRow.isHidden = !httpsExpanded
         if !running {
-            browserViewersLabel.text = CWL("启动后最多 {1} 台同时观看。", [String(describing: VideoOutputServer.maximumViewers)])
+            browserViewersLabel.text = CWCWL("启动后最多 {1} 台同时观看。", [String(describing: VideoOutputServer.maximumViewers)])
         }
     }
     @objc private func toggleHTTPSAddress() {
@@ -1377,11 +1377,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func copy(_ url: String?, button: UIButton) {
         guard let url else { return }
         UIPasteboard.general.string = url
-        button.setTitle(CWL("已复制"), for: .normal)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { button.setTitle(CWL("复制"), for: .normal) }
+        button.setTitle(CWCWL("已复制"), for: .normal)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { button.setTitle(CWCWL("复制"), for: .normal) }
     }
     @objc private func startPictureInPicture() {
-        if !pictureInPicture.start() { statusLabel.text = CWL("暂时无法开启画中画") }
+        if !pictureInPicture.start() { statusLabel.text = CWCWL("暂时无法开启画中画") }
     }
     private var displayAspectHeight: CGFloat {
         let plan = planDisplay(for: targetScreen)
@@ -1402,8 +1402,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             config.oemIconLabel = String((nameField.text ?? "").prefix(12)).isEmpty ? "CarWithin" : String((nameField.text ?? "").prefix(12))
         }
         let source = outputMode != .browser ? headUnitOutput.selectedTitle
-            : followsCarScreen ? (screen.map { CWL("车机屏幕 {1}", [String(describing: $0.title)]) } ?? CWL("尚无车机屏幕，用固定分辨率")) : CWL("固定尺寸")
-        log(CWL("画面计划：{1}×{2} @ {3} FPS {4}（{5}{6}）", [String(describing: plan.width), String(describing: plan.height), String(describing: plan.fps), String(describing: plan.codec.displayName), String(describing: source), String(describing: lightLevel > 0 ? CWL("，减轻档 {1}", [String(describing: lightLevel)]) : "")]))
+            : followsCarScreen ? (screen.map { CWCWL("车机屏幕 {1}", [String(describing: $0.title)]) } ?? CWCWL("尚无车机屏幕，用固定分辨率")) : CWCWL("固定尺寸")
+        log(CWCWL("画面计划：{1}×{2} @ {3} FPS {4}（{5}{6}）", [String(describing: plan.width), String(describing: plan.height), String(describing: plan.fps), String(describing: plan.codec.displayName), String(describing: source), String(describing: lightLevel > 0 ? CWCWL("，减轻档 {1}", [String(describing: lightLevel)]) : "")]))
         config.browserAudio = soundOutput == .browser && config.videoOutputPort != nil && outputMode == .browser
         if outputMode == .airPlay, config.videoOutputPort != nil { config.airPlayStreamID = UUID() }
         if let profile = outputMode.zeehoProfile {
@@ -1495,7 +1495,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if UIDevice.current.userInterfaceIdiom == .pad {
             setNeedsUpdateOfSupportedInterfaceOrientations()
             view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: supportedInterfaceOrientations)) { [weak self] _ in
-                self?.log(CWL("请把 iPad 旋转到所选方向以获得全屏画面"))
+                self?.log(CWCWL("请把 iPad 旋转到所选方向以获得全屏画面"))
             }
         }
     }
@@ -1513,7 +1513,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         exit.layer.shadowOpacity = 0.8
         exit.layer.shadowRadius = 2
         exit.layer.shadowOffset = .zero
-        exit.accessibilityLabel = CWL("退出全屏")
+        exit.accessibilityLabel = CWCWL("退出全屏")
         exit.addTarget(self, action: #selector(hideFullscreen), for: .touchUpInside)
         exit.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(exit)
@@ -1595,24 +1595,24 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if let saved = try WiFiCredentials.password(for: ssid) {
                 passwordField.text = saved; openNetworkSwitch.isOn = saved.isEmpty
                 passwordStatus.text = WiFiCredentials.isTemporary(for: ssid)
-                    ? WiFiCredentials.temporaryNotice : CWL("已读取保存的 Wi-Fi 配置")
+                    ? WiFiCredentials.temporaryNotice : CWCWL("已读取保存的 Wi-Fi 配置")
             }
         } catch {
             if (error as NSError).domain == NSOSStatusErrorDomain,
                (error as NSError).code == Int(errSecMissingEntitlement) {
-                passwordStatus.text = CWL("当前签名无法读取钥匙串（-34018）。请手动输入 Wi-Fi 密码，密码仅在本次 App 运行期间保留。")
-            } else { passwordStatus.text = CWL("无法读取已保存的密码，请重新输入。") }
+                passwordStatus.text = CWCWL("当前签名无法读取钥匙串（-34018）。请手动输入 Wi-Fi 密码，密码仅在本次 App 运行期间保留。")
+            } else { passwordStatus.text = CWCWL("无法读取已保存的密码，请重新输入。") }
         }
     }
     private func refreshNetworkSummary() {
         let name = ssidField.text ?? ""
         connectionHelp.isHidden = false
         if needsNetworkDetails, !name.isEmpty {
-            networkSummary.text = CWL("CarPlay Wi-Fi 预设：{1}", [String(describing: name)])
+            networkSummary.text = CWCWL("CarPlay Wi-Fi 预设：{1}", [String(describing: name)])
         } else if needsNetworkDetails {
-            networkSummary.text = CWL("请在设置中添加或选择 Wi-Fi 预设。")
+            networkSummary.text = CWCWL("请在设置中添加或选择 Wi-Fi 预设。")
         } else {
-            networkSummary.text = CWL("让两台设备连接同一个 Wi-Fi。")
+            networkSummary.text = CWCWL("让两台设备连接同一个 Wi-Fi。")
         }
     }
     @objc private func detectNetwork() { refreshCurrentNetwork(requestPermission: true) }
@@ -1631,7 +1631,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         guard authorization == .authorizedWhenInUse || authorization == .authorizedAlways else {
             if requestPermission {
-                passwordStatus.text = CWL("可以手动填写 Wi-Fi 名称，也可允许定位后自动读取。")
+                passwordStatus.text = CWCWL("可以手动填写 Wi-Fi 名称，也可允许定位后自动读取。")
                 reloadVisibleSettings()
             }
             return
@@ -1646,7 +1646,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                       self.ssidField.text == previousSSID, self.activeWiFiForm == form, !self.waitingForNetwork else { return }
                 guard let network else {
                     if requestPermission {
-                        self.passwordStatus.text = CWL("无法读取 Wi-Fi 名称，请手动填写。")
+                        self.passwordStatus.text = CWCWL("无法读取 Wi-Fi 名称，请手动填写。")
                         self.reloadVisibleSettings()
                     }
                     return
@@ -1671,13 +1671,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 passwordLoadedForSSID = nil
                 refreshWiFiPresetMenu(); refreshNetworkSummary()
             }
-            passwordStatus.text = CWL("已删除 Wi-Fi 预设“{1}”", [String(describing: ssid)])
-        } catch { passwordStatus.text = CWL("无法删除 Wi-Fi 预设：{1}", [String(describing: error.localizedDescription)]) }
+            passwordStatus.text = CWCWL("已删除 Wi-Fi 预设“{1}”", [String(describing: ssid)])
+        } catch { passwordStatus.text = CWCWL("无法删除 Wi-Fi 预设：{1}", [String(describing: error.localizedDescription)]) }
     }
     private func saveSettings(_ config: ReceiverConfiguration) -> Bool {
         let saveWiFi = needsNetworkDetails
         do { if saveWiFi { try WiFiCredentials.save(config.password, for: config.ssid) } }
-        catch { statusLabel.text = CWL("无法安全保存 Wi-Fi 密码，请重试。"); return false }
+        catch { statusLabel.text = CWCWL("无法安全保存 Wi-Fi 密码，请重试。"); return false }
         if saveWiFi {
             passwordStatus.text = WiFiCredentials.savedMessage(for: config.ssid)
             UserDefaults.standard.set(config.ssid, forKey: "wifiSSID")
@@ -1698,8 +1698,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
     @objc private func testSameDeviceTransport() {
         guard !running else {
-            statusLabel.text = CWL("请先停止 CarPlay，再测试本机传输。")
-            saveTransportProbeResult(CWL("blocked: CarPlay 正在运行"))
+            statusLabel.text = CWCWL("请先停止 CarPlay，再测试本机传输。")
+            saveTransportProbeResult(CWCWL("blocked: CarPlay 正在运行"))
             return
         }
         transportProbeButton.isEnabled = false
@@ -1707,12 +1707,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         do {
             let identifier = "CarWithin-Transport-Probe-\(UUID().uuidString)"
             try transportProbe.start(withIdentifier: identifier, transportType: 2)
-            statusLabel.text = CWL("本机传输能力可用")
-            log(CWL("CoreAccessories 已创建并发布 protocol-4 iAP2 endpoint"))
-            saveTransportProbeResult(CWL("success: CoreAccessories 已发布 protocol-4 iAP2 endpoint"))
+            statusLabel.text = CWCWL("本机传输能力可用")
+            log(CWCWL("CoreAccessories 已创建并发布 protocol-4 iAP2 endpoint"))
+            saveTransportProbeResult(CWCWL("success: CoreAccessories 已发布 protocol-4 iAP2 endpoint"))
         } catch {
-            statusLabel.text = CWL("本机传输能力不可用")
-            log(CWL("CoreAccessories 传输测试失败：{1}", [String(describing: error.localizedDescription)]))
+            statusLabel.text = CWCWL("本机传输能力不可用")
+            log(CWCWL("CoreAccessories 传输测试失败：{1}", [String(describing: error.localizedDescription)]))
             saveTransportProbeResult("failure: \(error.localizedDescription)")
         }
         transportProbe.stop()
@@ -1724,7 +1724,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         do {
             try value.write(to: documents.appendingPathComponent("transport-probe.txt"), atomically: true, encoding: .utf8)
         } catch {
-            log(CWL("无法保存传输测试结果：{1}", [String(describing: error.localizedDescription)]))
+            log(CWCWL("无法保存传输测试结果：{1}", [String(describing: error.localizedDescription)]))
         }
     }
     private func loadIdentity() {
@@ -1732,21 +1732,21 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         do {
             if importing {
                 identity = try AccessoryIdentityStore.importFromDocuments()
-                log(CWL("MFi 身份验证通过并已保存到本机 Keychain"))
-                saveIdentityImportResult(CWL("success: MFi 身份已验证并保存到 Keychain"))
+                log(CWCWL("MFi 身份验证通过并已保存到本机 Keychain"))
+                saveIdentityImportResult(CWCWL("success: MFi 身份已验证并保存到 Keychain"))
             } else if let keychainIdentity = try? AccessoryIdentityStore.load() {
                 identity = keychainIdentity
-                log(CWL("已从 Keychain 载入 MFi 身份，ECDSA 自检通过"))
+                log(CWCWL("已从 Keychain 载入 MFi 身份，ECDSA 自检通过"))
             } else {
                 identity = try AccessoryIdentityStore.loadFromBundle()
-                log(CWL("已从内置资源载入 MFi 身份，ECDSA 自检通过"))
+                log(CWCWL("已从内置资源载入 MFi 身份，ECDSA 自检通过"))
             }
             startButton.isEnabled = true
-            statusLabel.text = CWL("可以开始连接")
+            statusLabel.text = CWCWL("可以开始连接")
         } catch {
             identity = nil
-            statusLabel.text = CWL("尚未导入有效的 MFi 身份"); startButton.isEnabled = false
-            log(CWL("请通过 Documents/IdentityImport 导入 certificate.p7b、leaf.cer 和 private.x963。错误：{1}", [String(describing: error.localizedDescription)]))
+            statusLabel.text = CWCWL("尚未导入有效的 MFi 身份"); startButton.isEnabled = false
+            log(CWCWL("请通过 Documents/IdentityImport 导入 certificate.p7b、leaf.cer 和 private.x963。错误：{1}", [String(describing: error.localizedDescription)]))
             if importing { saveIdentityImportResult("failure: \(error.localizedDescription)") }
         }
     }
@@ -1756,7 +1756,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         do {
             try value.write(to: documents.appendingPathComponent("identity-import-result.txt"), atomically: true, encoding: .utf8)
         } catch {
-            log(CWL("无法保存身份导入结果：{1}", [String(describing: error.localizedDescription)]))
+            log(CWCWL("无法保存身份导入结果：{1}", [String(describing: error.localizedDescription)]))
         }
     }
     @objc private func toggleReceiver() {
@@ -1768,7 +1768,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         refreshNetworkAddresses()
         let channel = UInt8(channelField.text ?? "") ?? 36
         guard (1...196).contains(channel) else {
-            revealSettings(); statusLabel.text = CWL("兼容信道请输入 1–196，或留空使用默认值 36。"); return
+            revealSettings(); statusLabel.text = CWCWL("兼容信道请输入 1–196，或留空使用默认值 36。"); return
         }
         let outputPort: UInt16?
         let httpsPort: UInt16?
@@ -1794,13 +1794,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let requiresWiFiCredentials = needsNetworkDetails
         guard !requiresWiFiCredentials || openNetworkSwitch.isOn || !(passwordField.text ?? "").isEmpty else {
             stopVehicleProjection()
-            statusLabel.text = CWL("请输入 Wi-Fi 密码；开放网络请选择“无密码”。")
+            statusLabel.text = CWCWL("请输入 Wi-Fi 密码；开放网络请选择“无密码”。")
             revealSettings(wifi: true); return
         }
         let password = !requiresWiFiCredentials || openNetworkSwitch.isOn ? "" : (passwordField.text ?? "")
         if modeControl.selectedSegmentIndex == 2 {
             guard let identity, let target = remoteTarget else {
-                statusLabel.text = CWL("请先选择 iPad 接收端，并确保两台设备位于同一 Wi-Fi。"); return
+                statusLabel.text = CWCWL("请先选择 iPad 接收端，并确保两台设备位于同一 Wi-Fi。"); return
             }
             let config = ReceiverConfiguration(name: target.name, address: target.address,
                 ssid: ssidField.text ?? "", password: password, port: target.port,
@@ -1815,8 +1815,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             antBMS.setReceiving(true)
             receiverPicker.isEnabled = false; receiverBrowser.stop()
             UIApplication.shared.isIdleTimerDisabled = true
-            startButton.setTitle(CWL("停止 iPad 连接"), for: .normal)
-            log(CWL("正在请求把本机 CarPlay 投送到 {1}（{2}:{3}）", [String(describing: target.name), String(describing: target.address), String(describing: target.port)]))
+            startButton.setTitle(CWCWL("停止 iPad 连接"), for: .normal)
+            log(CWCWL("正在请求把本机 CarPlay 投送到 {1}（{2}:{3}）", [String(describing: target.name), String(describing: target.address), String(describing: target.port)]))
             sameDevice.start(configuration: config, identity: identity, expectsLocalControl: false)
             return
         }
@@ -1835,7 +1835,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             configureDisplay(&config)
             do { try config.validate(requiresWiFiCredentials: requiresWiFiCredentials) } catch {
                 stopVehicleProjection()
-                log(CWL("无法启动本机 CarPlay：{1}", [String(describing: error.localizedDescription)]))
+                log(CWCWL("无法启动本机 CarPlay：{1}", [String(describing: error.localizedDescription)]))
                 revealSettings(); statusLabel.text = error.localizedDescription; return
             }
             liveDisplay = DisplayPlan(width: config.width, height: config.height, fps: config.maxFPS,
@@ -1850,9 +1850,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             running = true; modeControl.isEnabled = false; setEditing(false)
             antBMS.recordingVehicleName = headUnitOutput.selectedTitle
             antBMS.setReceiving(true)
-            startButton.setTitle(CWL("停止 CarPlay"), for: .normal)
+            startButton.setTitle(CWCWL("停止 CarPlay"), for: .normal)
             startButton.configuration?.image = UIImage(systemName: "stop.fill")
-            statusLabel.text = CWL("正在启动本机 CarPlay…")
+            statusLabel.text = CWCWL("正在启动本机 CarPlay…")
             UIApplication.shared.isIdleTimerDisabled = true
             let startupID = UUID()
             localStartupID = startupID
@@ -1878,7 +1878,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         configureDisplay(&config)
         do { try config.validate(requiresWiFiCredentials: needsNetworkDetails) } catch {
             statusLabel.text = error.localizedDescription
-            log(CWL("无法启动：{1}", [String(describing: error.localizedDescription)]))
+            log(CWCWL("无法启动：{1}", [String(describing: error.localizedDescription)]))
             revealSettings(wifi: config.ssid.isEmpty)
             return
         }
@@ -1889,13 +1889,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         running = true; modeControl.isEnabled = false; setEditing(false)
         antBMS.recordingVehicleName = headUnitOutput.selectedTitle
         antBMS.setReceiving(true)
-        startButton.setTitle(CWL("停止接收"), for: .normal)
+        startButton.setTitle(CWCWL("停止接收"), for: .normal)
         startButton.configuration?.image = UIImage(systemName: "stop.fill")
-        UIApplication.shared.isIdleTimerDisabled = true; statusLabel.text = CWL("正在启动接收服务…")
+        UIApplication.shared.isIdleTimerDisabled = true; statusLabel.text = CWCWL("正在启动接收服务…")
         receiver.onListening = { [weak self] port in
             guard let self, self.running else { return }
             var live = config; live.port = port
-            self.statusLabel.text = CWL("正在等待 iPhone 连接")
+            self.statusLabel.text = CWCWL("正在等待 iPhone 连接")
             if self.bluetoothSetupSwitch.isOn { self.bluetooth.start(configuration: live) }
         }
         prepareExternalOutput(configuration: config)
@@ -1972,10 +1972,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         waitingForNetwork = true
         modeControl.isEnabled = false
         setEditing(false)
-        startButton.setTitle(CWL("取消连接"), for: .normal)
+        startButton.setTitle(CWCWL("取消连接"), for: .normal)
         statusLabel.text = waitingForVehicle
-            ? CWL("正在连接车辆。请在系统设置加入仪表 Wi-Fi。")
-            : CWL("正在等待 Wi-Fi 分配 IP 地址…")
+            ? CWCWL("正在连接车辆。请在系统设置加入仪表 Wi-Fi。")
+            : CWCWL("正在等待 Wi-Fi 分配 IP 地址…")
         networkStartupTask?.cancel()
         networkStartupTask = Task { [weak self] in
             var candidate: String?
@@ -1996,7 +1996,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
             guard let self else { return }
             self.stop()
-            self.statusLabel.text = CWL("未获得 Wi-Fi 地址。请连接正确的 Wi-Fi 后重试。")
+            self.statusLabel.text = CWCWL("未获得 Wi-Fi 地址。请连接正确的 Wi-Fi 后重试。")
         }
     }
 
@@ -2017,7 +2017,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 guard let address, address != initialAddress || lostAddress, stableSamples >= 3,
                       self.networkRestartCount < 2, UIApplication.shared.applicationState == .active else { continue }
                 self.networkRestartCount += 1
-                self.log(CWL("启动期间 Wi-Fi 已切换或恢复，使用当前地址重新连接 CarPlay"))
+                self.log(CWCWL("启动期间 Wi-Fi 已切换或恢复，使用当前地址重新连接 CarPlay"))
                 self.stop(keepVehicleNavigation: true)
                 self.restartingAutomatically = true
                 self.toggleReceiver()
@@ -2052,8 +2052,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         airPlayPlayer = nil
         airPlayStreamID = nil; airPlayStreamURL = nil
         airPlayRetryButton.isHidden = true
-        updateAirPlayStatus(CWL("等待启动 CarPlay。"))
-        updateCarLifeStatus(CWL("等待启动 CarPlay。"))
+        updateAirPlayStatus(CWCWL("等待启动 CarPlay。"))
+        updateCarLifeStatus(CWCWL("等待启动 CarPlay。"))
         running = false
         sessionHasVehicleButton = false
         screenAdaptation?.cancel(); screenAdaptation = nil
@@ -2073,8 +2073,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         modeControl.isEnabled = true
         UIApplication.shared.isIdleTimerDisabled = false; setEditing(true)
         modeChanged()
-        statusLabel.text = identity == nil ? CWL("需要导入 MFi 身份") : CWL("已停止")
-        log(CWL("CarPlay 接收已停止"))
+        statusLabel.text = identity == nil ? CWCWL("需要导入 MFi 身份") : CWCWL("已停止")
+        log(CWCWL("CarPlay 接收已停止"))
     }
 
     private func clearStartupHint() {
@@ -2091,7 +2091,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let task = DispatchWorkItem { [weak self] in
             guard let self, self.startupHintGeneration == generation, self.running,
                   !self.displayedVideo, self.modeControl.selectedSegmentIndex == 1 else { return }
-            self.startupHint.text = CWL("连接较久时，可尝试在系统设置中关闭再打开 Wi-Fi。当前仍在继续连接。")
+            self.startupHint.text = CWCWL("连接较久时，可尝试在系统设置中关闭再打开 Wi-Fi。当前仍在继续连接。")
             self.startupHint.isHidden = false
         }
         startupHintTask = task
@@ -2157,10 +2157,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         receiverPicker.isHidden = !remote
         if remote {
             receiverPicker.menu = nil; receiverPicker.isEnabled = false
-            receiverPicker.setTitle(CWL("正在搜索 iPad 接收端…"), for: .normal)
+            receiverPicker.setTitle(CWCWL("正在搜索 iPad 接收端…"), for: .normal)
             receiverBrowser.start()
         }
-        let title = remote ? CWL("连接到 iPad") : local ? CWL("本机 CarPlay") : CWL("CarPlay 接收屏")
+        let title = remote ? CWCWL("连接到 iPad") : local ? CWCWL("本机 CarPlay") : CWCWL("CarPlay 接收屏")
         let headingText = NSMutableAttributedString(string: title)
         if local, let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
             headingText.append(NSAttributedString(string: "（\(version)）", attributes: [
@@ -2169,18 +2169,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             ]))
         }
         heading.attributedText = headingText
-        explanation.text = remote ? CWL("选择一台 iPad，把这台 iPhone 的 CarPlay 投送到它的屏幕。")
-            : local ? CWL("无需外接盒子，直接在这台 iPhone 上启动并显示 CarPlay。") : CWL("接收另一台 iPhone 的导航、音乐和触控画面。")
+        explanation.text = remote ? CWCWL("选择一台 iPad，把这台 iPhone 的 CarPlay 投送到它的屏幕。")
+            : local ? CWCWL("无需外接盒子，直接在这台 iPhone 上启动并显示 CarPlay。") : CWCWL("接收另一台 iPhone 的导航、音乐和触控画面。")
         connectionHelp.text = remote
-            ? CWL("让 iPhone 和 iPad 连接同一个 Wi-Fi。")
-            : local ? CWL("先在系统设置连接 Wi-Fi，再在 CarWithin 选择对应预设。")
-            : CWL("先启动此接收屏，再从另一台 iPhone 发起连接。")
+            ? CWCWL("让 iPhone 和 iPad 连接同一个 Wi-Fi。")
+            : local ? CWCWL("先在系统设置连接 Wi-Fi，再在 CarWithin 选择对应预设。")
+            : CWCWL("先启动此接收屏，再从另一台 iPhone 发起连接。")
         refreshNetworkSummary()
         refreshVideoOutputSummary()
         startButton.isEnabled = identity != nil
         startButton.configuration?.image = UIImage(systemName: "play.fill")
-        startButton.setTitle(remote ? CWL("连接到 iPad") : local ? CWL("启动本机 CarPlay") : CWL("启动 CarPlay 接收屏"), for: .normal)
-        statusLabel.text = identity == nil ? CWL("需要导入 MFi 身份") : remote ? CWL("请选择接收端") : CWL("准备就绪")
+        startButton.setTitle(remote ? CWCWL("连接到 iPad") : local ? CWCWL("启动本机 CarPlay") : CWCWL("启动 CarPlay 接收屏"), for: .normal)
+        statusLabel.text = identity == nil ? CWCWL("需要导入 MFi 身份") : remote ? CWCWL("请选择接收端") : CWCWL("准备就绪")
         refreshCurrentNetwork(requestPermission: false)
     }
     private func setEditing(_ value: Bool) {
@@ -2307,21 +2307,21 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if sizeChanged { changes.append("\(live.width)×\(live.height) → \(wanted.width)×\(wanted.height)") }
         if wanted.fps != live.fps { changes.append("\(live.fps) → \(wanted.fps) FPS") }
         if wanted.codec != live.codec { changes.append("\(live.codec.displayName) → \(wanted.codec.displayName)") }
-        if wanted.iconWidthMM != live.iconWidthMM { changes.append(CWL("图标大小")) }
+        if wanted.iconWidthMM != live.iconWidthMM { changes.append(CWCWL("图标大小")) }
         guard !changes.isEmpty else { return }
-        restartCarPlay(reason: CWL("跟随主接收屏幕（{1}）", [String(describing: changes.joined(separator: "，"))]))
+        restartCarPlay(reason: CWCWL("跟随主接收屏幕（{1}）", [String(describing: changes.joined(separator: "，"))]))
     }
     private func browserStruggling(peer: String, reason: String) {
-        log(CWL("浏览器 {1} 持续卡顿（{2}）", [String(describing: peer), String(describing: reason)]))
+        log(CWCWL("浏览器 {1} 持续卡顿（{2}）", [String(describing: peer), String(describing: reason)]))
         guard autoRestartSwitch.isOn, running, lightLevel < 2 else { return }
         lightLevel += 1
-        requestRestart(reason: lightLevel == 1 ? CWL("画面卡顿，改用 30 FPS") : CWL("画面卡顿，改用 720P"))
+        requestRestart(reason: lightLevel == 1 ? CWCWL("画面卡顿，改用 30 FPS") : CWCWL("画面卡顿，改用 720P"))
     }
     private func requestRestart(reason: String) {
-        guard autoRestarts < 2 else { log(CWL("本次连接已自动重启 2 次，不再重启：{1}", [String(describing: reason)])); return }
+        guard autoRestarts < 2 else { log(CWCWL("本次连接已自动重启 2 次，不再重启：{1}", [String(describing: reason)])); return }
         // Restarting off screen would drop the background keep-alive; wait until the app is back.
         guard UIApplication.shared.applicationState == .active else {
-            pendingRestartReason = reason; log(CWL("回到 CarWithin 后重启：{1}", [String(describing: reason)])); return
+            pendingRestartReason = reason; log(CWCWL("回到 CarWithin 后重启：{1}", [String(describing: reason)])); return
         }
         restartCarPlay(reason: reason, forPerformance: true)
     }
@@ -2331,10 +2331,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             guard autoRestarts < 2 else { return }
             autoRestarts += 1
         }
-        log(CWL("自动重启 CarPlay：{1}", [String(describing: reason)]))
+        log(CWCWL("自动重启 CarPlay：{1}", [String(describing: reason)]))
         let keepScreen = reportedScreen, keepViewer = primaryViewer, level = lightLevel, count = autoRestarts
         stop()
-        statusLabel.text = CWL("正在按新的画面设置重启 CarPlay…")
+        statusLabel.text = CWCWL("正在按新的画面设置重启 CarPlay…")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self, !self.running else { return }
             self.reportedScreen = keepScreen; self.primaryViewer = keepViewer
@@ -2386,11 +2386,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         guard running else { return }
         // willResignActive may have failed to start it (e.g. the session was busy); try once more
         // before deciding the session cannot survive in the background.
-        if keepAliveSwitch.isOn, !keepAlive.isRunning, keepAlive.start() { log(CWL("后台保持在进入后台时重试成功")) }
+        if keepAliveSwitch.isOn, !keepAlive.isRunning, keepAlive.start() { log(CWCWL("后台保持在进入后台时重试成功")) }
         if canRunInBackground {
-            log(keepAlive.isRunning ? CWL("App 已进入后台，CarPlay 继续运行") : CWL("App 已进入后台，由画中画保持运行"))
+            log(keepAlive.isRunning ? CWCWL("App 已进入后台，CarPlay 继续运行") : CWCWL("App 已进入后台，由画中画保持运行"))
         } else {
-            log(CWL("App 已进入后台且没有画中画或后台保持，iOS 会挂起 App，已停止 CarPlay"))
+            log(CWCWL("App 已进入后台且没有画中画或后台保持，iOS 会挂起 App，已停止 CarPlay"))
             stop()
         }
     }
@@ -2414,19 +2414,19 @@ extension ReceiverViewController {
     /// settings pages; the rest of this controller reads them directly.
     fileprivate func configureSettingsControls() {
         let brands: [(String, [HeadUnitOutput])] = [
-            (CWL("九号"), [.ninebot43, .ninebot, .ninebotSeven]),
-            (CWL("台铃"), [.tailing]),
-            (CWL("极核"), [.zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i]),
-            (CWL("春风"), [.cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto675SRR, .cfmoto500SR]),
-            (CWL("首驱"), [.shouqu, .shouqu5, .shouqu62]),
-            (CWL("本田"), [.ns150la, .sundiroNS125LA, .ns150gx25]),
-            (CWL("赛科龙"), [.zongshenRT150E]),
-            (CWL("张雪"), [.zxmoto25, .zxmoto26]),
-            (CWL("贝纳利"), [.benelliTRK]), (CWL("无极"), [.vogeDS800X, .vogeSR150C]),
-            (CWL("升仕"), [.zontes368E, .zontes368G, .zontes703RR]),
-            (CWL("钱江"), [.qjSRT550, .qjSaisai450, .qjSaisai600RS]),
-            (CWL("凯越"), [.kove625X, .kove650, .kove450Rally, .kove450R, .kove450RR, .kove450RRManIsland2, .kove450RRHighPerf, .kove800X, .kove800XEasyConn, .kove800XTravel24]),
-            (CWL("摩托莫里尼"), [.moriniXCape1200])
+            (CWCWL("九号"), [.ninebot43, .ninebot, .ninebotSeven]),
+            (CWCWL("台铃"), [.tailing]),
+            (CWCWL("极核"), [.zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i]),
+            (CWCWL("春风"), [.cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto675SRR, .cfmoto500SR]),
+            (CWCWL("首驱"), [.shouqu, .shouqu5, .shouqu62]),
+            (CWCWL("本田"), [.ns150la, .sundiroNS125LA, .ns150gx25]),
+            (CWCWL("赛科龙"), [.zongshenRT150E]),
+            (CWCWL("张雪"), [.zxmoto25, .zxmoto26]),
+            (CWCWL("贝纳利"), [.benelliTRK]), (CWCWL("无极"), [.vogeDS800X, .vogeSR150C]),
+            (CWCWL("升仕"), [.zontes368E, .zontes368G, .zontes703RR]),
+            (CWCWL("钱江"), [.qjSRT550, .qjSaisai450, .qjSaisai600RS]),
+            (CWCWL("凯越"), [.kove625X, .kove650, .kove450Rally, .kove450R, .kove450RR, .kove450RRManIsland2, .kove450RRHighPerf, .kove800X, .kove800XEasyConn, .kove800XTravel24]),
+            (CWCWL("摩托莫里尼"), [.moriniXCape1200])
         ]
         headUnitOutput.groups = brands.map { ChoiceMenu.Group(title: $0.0, indices: $0.1.map(\.menuIndex)) }
 
@@ -2470,7 +2470,7 @@ extension ReceiverViewController {
         httpsDomainField.text = HTTPSConfiguration.domain
         httpsDomainField.keyboardType = .URL
         httpsTokenField.isSecureTextEntry = true
-        httpsStatus.text = CWL("修改地址或证书后，重新启动 CarPlay 生效。")
+        httpsStatus.text = CWCWL("修改地址或证书后，重新启动 CarPlay 生效。")
         httpsTokenField.text = (try? HTTPSConfiguration.secret("duckToken")).flatMap { String(data: $0, encoding: .utf8) }
         httpsDomainField.addTarget(self, action: #selector(saveHTTPSFields), for: .editingDidEnd)
         httpsTokenField.addTarget(self, action: #selector(saveHTTPSFields), for: .editingDidEnd)
@@ -2541,17 +2541,17 @@ extension ReceiverViewController {
         zxmotoAddressField.addTarget(self, action: #selector(saveZXMotoSettings), for: .editingDidEnd)
         zxmotoPortField.keyboardType = .numberPad
         zxmotoPortField.addTarget(self, action: #selector(saveZXMotoSettings), for: .editingDidEnd)
-        updateZxMotoStatus(CWL("等待启动 CarPlay。"))
+        updateZxMotoStatus(CWCWL("等待启动 CarPlay。"))
         carLifeAddressField.text = defaults.string(forKey: "carLifeAddress")
         carLifeAddressField.keyboardType = .decimalPad
         carLifeAddressField.addTarget(self, action: #selector(saveHeadUnitOutput), for: .editingDidEnd)
-        updateCarLifeStatus(CWL("等待启动 CarPlay。"))
-        updateAirPlayStatus(CWL("等待启动 CarPlay。"))
+        updateCarLifeStatus(CWCWL("等待启动 CarPlay。"))
+        updateAirPlayStatus(CWCWL("等待启动 CarPlay。"))
         videoOutputSwitch.isOn = defaults.object(forKey: "videoOutputEnabled") as? Bool ?? true
         videoOutputSwitch.addTarget(self, action: #selector(videoOutputToggled), for: .valueChanged)
         videoOutputPortField.text = String(defaults.object(forKey: "videoOutputPort") as? Int ?? 9888)
         secureVideoOutputPortField.text = (defaults.object(forKey: "secureVideoOutputPort") as? Int).map { String($0) }
-        for (field, label) in [(videoOutputPortField, CWL("HTTP 端口")), (secureVideoOutputPortField, CWL("HTTPS 端口"))] {
+        for (field, label) in [(videoOutputPortField, CWCWL("HTTP 端口")), (secureVideoOutputPortField, CWCWL("HTTPS 端口"))] {
             field.keyboardType = .numberPad
             field.accessibilityLabel = label
             field.addTarget(self, action: #selector(videoOutputSettingChanged), for: .editingChanged)
@@ -2627,9 +2627,9 @@ extension ReceiverViewController {
         eryaControlPortField.text = UserDefaults.standard.string(forKey: motorcycleAddressKey + "-controlPort") ?? "11113"
         motorcycleAddressField.text = UserDefaults.standard.string(forKey: motorcycleAddressKey) ?? outputMode.motorcycleProfile?.defaultAddress ?? ""
         switch outputMode.motorcycleProfile {
-        case .kove450RRManIsland2: updateMotorcycleStatus(CWL("已通过原厂仪表实车投屏验证。"))
-        case .kove625X: updateMotorcycleStatus(CWL("已收到凯越 625X 实车出画反馈。"))
-        default: updateMotorcycleStatus(CWL("新增车型待实测。"))
+        case .kove450RRManIsland2: updateMotorcycleStatus(CWCWL("已通过原厂仪表实车投屏验证。"))
+        case .kove625X: updateMotorcycleStatus(CWCWL("已收到凯越 625X 实车出画反馈。"))
+        default: updateMotorcycleStatus(CWCWL("新增车型待实测。"))
         }
     }
     @objc private func saveMotorcycleAddress() {
@@ -2648,12 +2648,12 @@ extension ReceiverViewController {
         var rows: [SettingsRow] = []
         #if !targetEnvironment(macCatalyst)
         if DataScannerViewController.isSupported {
-            rows.append(.action(CWL("扫码仪表二维码（实验）"), icon: ("qrcode.viewfinder", .systemBlue)) { [unowned self] in
+            rows.append(.action(CWCWL("扫码仪表二维码（实验）"), icon: ("qrcode.viewfinder", .systemBlue)) { [unowned self] in
                 self.scanInstrumentQR()
             })
         }
         #endif
-        rows.append(.action(CWL("粘贴仪表二维码原文"), icon: ("doc.on.clipboard", .systemBlue)) { [unowned self] in
+        rows.append(.action(CWCWL("粘贴仪表二维码原文"), icon: ("doc.on.clipboard", .systemBlue)) { [unowned self] in
             self.pasteInstrumentQR()
         })
         return rows
@@ -2669,13 +2669,13 @@ extension ReceiverViewController {
             guard let self, let presenter, self.offersInstrumentQRImport, self.outputMode == output,
                   presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else { return }
             guard granted, DataScannerViewController.isAvailable else {
-                self.alert(CWL("相机不可用"), CWL("可在系统设置允许 CarWithin 使用相机，或粘贴二维码原文。"))
+                self.alert(CWCWL("相机不可用"), CWCWL("可在系统设置允许 CarWithin 使用相机，或粘贴二维码原文。"))
                 return
             }
             let scanner = InstrumentQRScannerViewController(onRead: { [weak self] qr in
                 self?.applyInstrumentQR(qr, for: output)
             }, onUnavailable: { [weak self] in
-                self?.alert(CWL("相机不可用"), CWL("可在系统设置允许 CarWithin 使用相机，或粘贴二维码原文。"))
+                self?.alert(CWCWL("相机不可用"), CWCWL("可在系统设置允许 CarWithin 使用相机，或粘贴二维码原文。"))
             })
             let navigation = UINavigationController(rootViewController: scanner)
             navigation.modalPresentationStyle = .fullScreen
@@ -2687,20 +2687,20 @@ extension ReceiverViewController {
     private func pasteInstrumentQR() {
         guard offersInstrumentQRImport else { return }
         let output = outputMode
-        let alert = UIAlertController(title: CWL("粘贴仪表二维码原文"),
-            message: CWL("粘贴仪表互联页面的二维码原文，可填入 Wi-Fi 名称、密码和二维码提供的仪表 IP。"),
+        let alert = UIAlertController(title: CWCWL("粘贴仪表二维码原文"),
+            message: CWCWL("粘贴仪表互联页面的二维码原文，可填入 Wi-Fi 名称、密码和二维码提供的仪表 IP。"),
             preferredStyle: .alert)
         alert.addTextField { field in
-            field.placeholder = CWL("二维码原文")
+            field.placeholder = CWCWL("二维码原文")
             field.isSecureTextEntry = true
             field.autocorrectionType = .no
             field.autocapitalizationType = .none
         }
-        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
-        alert.addAction(UIAlertAction(title: CWL("导入"), style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: CWCWL("取消"), style: .cancel))
+        alert.addAction(UIAlertAction(title: CWCWL("导入"), style: .default) { [weak self, weak alert] _ in
             guard let self, self.offersInstrumentQRImport, self.outputMode == output else { return }
             guard let text = alert?.textFields?.first?.text, let qr = EasyConnInstrumentQR(text: text) else {
-                self.updateInstrumentQRStatus(CWL("无法读取二维码。请确认使用了当前仪表互联页面的二维码。"))
+                self.updateInstrumentQRStatus(CWCWL("无法读取二维码。请确认使用了当前仪表互联页面的二维码。"))
                 return
             }
             self.applyInstrumentQR(qr, for: output)
@@ -2721,8 +2721,8 @@ extension ReceiverViewController {
         }
         fillInstrumentWiFi(ssid: qr.ssid, password: qr.password)
         updateInstrumentQRStatus(qr.usesWiFiDirect
-            ? CWL("已填入 Wi-Fi 参数。仪表二维码指向 WLAN 直连，请在 iPhone 设置中确认仪表是否提供可加入的热点。")
-            : CWL("已填入 Wi-Fi 参数。请在 iPhone 设置中加入仪表热点。"))
+            ? CWCWL("已填入 Wi-Fi 参数。仪表二维码指向 WLAN 直连，请在 iPhone 设置中确认仪表是否提供可加入的热点。")
+            : CWCWL("已填入 Wi-Fi 参数。请在 iPhone 设置中加入仪表热点。"))
     }
 
     private func fillInstrumentWiFi(ssid: String, password: String?) {
@@ -2734,7 +2734,7 @@ extension ReceiverViewController {
             passwordLoadedForSSID = ssid
             passwordField.text = password
             openNetworkSwitch.isOn = password.isEmpty
-            passwordStatus.text = CWL("已从仪表二维码填入 Wi-Fi 设置")
+            passwordStatus.text = CWCWL("已从仪表二维码填入 Wi-Fi 设置")
         } else {
             loadWiFiPassword()
         }
@@ -2753,7 +2753,7 @@ extension ReceiverViewController {
         let token = motorcycleScanGeneration, key = motorcycleBluetoothKey
         let scanner = ThinkerRideBLE(); motorcycleScanner = scanner
         var devices: [UUID: ThinkerRideBLE.Device] = [:]
-        updateMotorcycleStatus(CWL("正在扫描仪表蓝牙，请等待 6 秒…"))
+        updateMotorcycleStatus(CWCWL("正在扫描仪表蓝牙，请等待 6 秒…"))
         scanner.scan(found: { device in devices[device.id] = device }, failure: { [weak self] message in
             guard let self, self.motorcycleScanGeneration == token else { return }
             self.updateMotorcycleStatus(message)
@@ -2761,17 +2761,17 @@ extension ReceiverViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             guard let self, self.motorcycleScanGeneration == token, !self.running else { scanner.stop(); return }
             scanner.stop(); self.motorcycleScanner = nil
-            guard !devices.isEmpty else { self.updateMotorcycleStatus(CWL("未找到仪表蓝牙，请打开仪表互联页面后重试。")); return }
-            let alert = UIAlertController(title: CWL("选择自己的仪表"), message: CWL("启动 CarPlay 时将连接并配对此仪表。"), preferredStyle: .alert)
+            guard !devices.isEmpty else { self.updateMotorcycleStatus(CWCWL("未找到仪表蓝牙，请打开仪表互联页面后重试。")); return }
+            let alert = UIAlertController(title: CWCWL("选择自己的仪表"), message: CWCWL("启动 CarPlay 时将连接并配对此仪表。"), preferredStyle: .alert)
             for item in devices.values.sorted(by: { $0.name == $1.name ? $0.id.uuidString < $1.id.uuidString : $0.name < $1.name }) {
                 alert.addAction(UIAlertAction(title: item.name + " · " + item.id.uuidString.suffix(6), style: .default) { [weak self] _ in
                     guard let self, !self.running, self.motorcycleScanGeneration == token else { return }
                     UserDefaults.standard.set(item.id.uuidString, forKey: key)
                     UserDefaults.standard.set(item.name, forKey: key + "-name")
-                    self.updateMotorcycleStatus(CWL("已选择仪表：{1}", [item.name])); self.reloadVisibleSettings()
+                    self.updateMotorcycleStatus(CWCWL("已选择仪表：{1}", [item.name])); self.reloadVisibleSettings()
                 })
             }
-            alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+            alert.addAction(UIAlertAction(title: CWCWL("取消"), style: .cancel))
             var presenter: UIViewController = self
             while let presented = presenter.presentedViewController { presenter = presented }
             presenter.present(alert, animated: true)
@@ -2798,7 +2798,7 @@ extension ReceiverViewController {
         loadMotorcycleAddress()
         if outputMode.isZXMoto {
             loadZXMotoSettings()
-            updateZxMotoStatus(CWL("已选择 {1}", [outputMode.title]))
+            updateZxMotoStatus(CWCWL("已选择 {1}", [outputMode.title]))
         }
         saveHeadUnitOutput()
         refreshNetworkSummary()
@@ -2847,8 +2847,8 @@ extension ReceiverViewController {
         updatePictureInPicturePolicy()
     }
 
-    private var editingLockedFooter: String? { running ? CWL("CarPlay 运行中，停止后才能修改这些设置。") : nil }
-    private func onOff(_ toggle: UISwitch) -> () -> String? { { toggle.isOn ? CWL("开") : CWL("关") } }
+    private var editingLockedFooter: String? { running ? CWCWL("CarPlay 运行中，停止后才能修改这些设置。") : nil }
+    private func onOff(_ toggle: UISwitch) -> () -> String? { { toggle.isOn ? CWCWL("开") : CWCWL("关") } }
     private func page(_ title: String, _ build: @escaping () -> [SettingsSection]) -> SettingsPageController {
         SettingsPageController(title: title, build: build)
     }
@@ -2857,7 +2857,7 @@ extension ReceiverViewController {
         let controller = UIHostingController(rootView: NinebotVehiclePairingView(
             connection: ninebotVehicle, locked: running || waitingForNetwork
         ))
-        controller.title = CWL("车辆配对")
+        controller.title = CWCWL("车辆配对")
         controller.navigationItem.largeTitleDisplayMode = .never
         return controller
     }
@@ -2866,65 +2866,65 @@ extension ReceiverViewController {
         let controller = UIHostingController(rootView: NinebotVehicleDiagnosticsLogView(
             connection: ninebotVehicle
         ))
-        controller.title = CWL("九号蓝牙日志")
+        controller.title = CWCWL("九号蓝牙日志")
         controller.navigationItem.largeTitleDisplayMode = .never
         return controller
     }
 
     private func alert(_ title: String, _ message: String) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: CWL("好"), style: .default))
+        alert.addAction(UIAlertAction(title: CWCWL("好"), style: .default))
         (settingsNavigation ?? self).present(alert, animated: true)
     }
 
     private func aboutLinks() -> [SettingsRow] {
         [
-            .externalLink(CWL("GitHub 项目"), icon: ("chevron.left.forwardslash.chevron.right", .systemIndigo)) {
+            .externalLink(CWCWL("GitHub 项目"), icon: ("chevron.left.forwardslash.chevron.right", .systemIndigo)) {
                 UIApplication.shared.open(Self.projectURL)
             },
-            .action(CWL("检查更新"), icon: ("arrow.clockwise.circle.fill", .systemBlue), detail: { [unowned self] in
-                self.checkingForUpdates ? CWL("检查中…") : nil
+            .action(CWCWL("检查更新"), icon: ("arrow.clockwise.circle.fill", .systemBlue), detail: { [unowned self] in
+                self.checkingForUpdates ? CWCWL("检查中…") : nil
             }) { [unowned self] in self.checkForUpdates() },
-            .action(CWL("版本记录"), icon: ("clock.arrow.circlepath", .systemPurple)) { [unowned self] in
+            .action(CWCWL("版本记录"), icon: ("clock.arrow.circlepath", .systemPurple)) { [unowned self] in
                 self.showVersionHistory()
             },
-            .page(CWL("赞赏与支持"), icon: ("hands.sparkles.fill", .systemOrange)) { ContributionsViewController() }
+            .page(CWCWL("赞赏与支持"), icon: ("hands.sparkles.fill", .systemOrange)) { ContributionsViewController() }
         ]
     }
 
     private func usagePage() -> SettingsPageController {
-        page(CWL("使用说明")) {
+        page(CWCWL("使用说明")) {
             [
-                SettingsSection(CWL("1. 先连 Wi-Fi"), [
-                    .guide(CWL("让 iPhone 加入 Wi-Fi"), icon: ("wifi", .systemBlue),
-                           CWL("路由器、车机 Wi-Fi 或另一台手机的热点都可以。有网、没网都能投屏。运行 CarWithin 的 iPhone 需要实际加入 Wi-Fi，自己开热点不能代替这一步。")),
-                    .guide(CWL("选择同名预设"), icon: ("list.bullet", .systemBlue),
-                           CWL("回到 CarWithin，在「Wi-Fi 预设」选择刚连的网络。第一次用，在「Wi-Fi 与网络」添加。"))
+                SettingsSection(CWCWL("1. 先连 Wi-Fi"), [
+                    .guide(CWCWL("让 iPhone 加入 Wi-Fi"), icon: ("wifi", .systemBlue),
+                           CWCWL("路由器、车机 Wi-Fi 或另一台手机的热点都可以。有网、没网都能投屏。运行 CarWithin 的 iPhone 需要实际加入 Wi-Fi，自己开热点不能代替这一步。")),
+                    .guide(CWCWL("选择同名预设"), icon: ("list.bullet", .systemBlue),
+                           CWCWL("回到 CarWithin，在「Wi-Fi 预设」选择刚连的网络。第一次用，在「Wi-Fi 与网络」添加。"))
                 ]),
-                SettingsSection(CWL("2. 选一种输出"), [
-                    .guide(CWL("浏览器"), icon: ("globe", .systemTeal),
-                           CWL("车机连同一个 Wi-Fi。在「当前输出」选浏览器，启动 CarPlay，再用车机打开首页显示的 HTTP 地址。")),
-                    .guide(CWL("车机或仪表"), icon: ("car.fill", .systemIndigo),
-                           CWL("使用仪表时先加入仪表 Wi-Fi，再按首页连接卡的顺序操作。CarLife 先打开车机上的 CarLife；AirPlay 在首页选接收设备。"))
+                SettingsSection(CWCWL("2. 选一种输出"), [
+                    .guide(CWCWL("浏览器"), icon: ("globe", .systemTeal),
+                           CWCWL("车机连同一个 Wi-Fi。在「当前输出」选浏览器，启动 CarPlay，再用车机打开首页显示的 HTTP 地址。")),
+                    .guide(CWCWL("车机或仪表"), icon: ("car.fill", .systemIndigo),
+                           CWCWL("使用仪表时先加入仪表 Wi-Fi，再按首页连接卡的顺序操作。CarLife 先打开车机上的 CarLife；AirPlay 在首页选接收设备。"))
                 ]),
-                SettingsSection(CWL("3. 常见问题"), [
-                    .guide(CWL("卡在正在连接"), icon: ("arrow.clockwise", .systemOrange),
-                           CWL("核对 iPhone 连的 Wi-Fi 和预设是否同名。仍连不上，关开一次 Wi-Fi，回到 App 重新启动。")),
-                    .guide(CWL("网页打不开或没有画面"), icon: ("exclamationmark.circle", .systemOrange),
-                           CWL("先核对两台设备的 Wi-Fi 和首页地址。能打开但没画面时，先试 HTTP，再把画面设为 H.264、720P、30 帧。")),
-                    .guide(CWL("仪表没有画面"), icon: ("display", .systemPurple),
-                           CWL("确认选对仪表型号、仪表已打开投屏，并在「输出设置」核对仪表 IP。先结束其他投屏。"))
+                SettingsSection(CWCWL("3. 常见问题"), [
+                    .guide(CWCWL("卡在正在连接"), icon: ("arrow.clockwise", .systemOrange),
+                           CWCWL("核对 iPhone 连的 Wi-Fi 和预设是否同名。仍连不上，关开一次 Wi-Fi，回到 App 重新启动。")),
+                    .guide(CWCWL("网页打不开或没有画面"), icon: ("exclamationmark.circle", .systemOrange),
+                           CWCWL("先核对两台设备的 Wi-Fi 和首页地址。能打开但没画面时，先试 HTTP，再把画面设为 H.264、720P、30 帧。")),
+                    .guide(CWCWL("仪表没有画面"), icon: ("display", .systemPurple),
+                           CWCWL("确认选对仪表型号、仪表已打开投屏，并在「输出设置」核对仪表 IP。先结束其他投屏。"))
                 ])
             ]
         }
     }
 
     private func httpsHelpPage() -> SettingsPageController {
-        page(CWL("HTTPS 低延迟")) {
+        page(CWCWL("HTTPS 低延迟")) {
             [
-                SettingsSection(CWL("从 HTTP 接收页开始"), footer: CWL("在接收设备上打开 HTTP 接收页，点「配置 HTTPS」，再按页面步骤为该设备安装证书。"), []),
-                SettingsSection(CWL("iPhone 和 iPad"), footer: CWL("下载描述文件后，在系统设置安装，再前往「通用 › 关于本机 › 证书信任设置」开启完全信任，最后打开 HTTPS 地址。"), []),
-                SettingsSection("Android", footer: CWL("下载 Android 证书，按接收页指引在系统设置中安装为 CA 证书，再打开 HTTPS 地址。系统菜单名称随品牌而异。"), [])
+                SettingsSection(CWCWL("从 HTTP 接收页开始"), footer: CWCWL("在接收设备上打开 HTTP 接收页，点「配置 HTTPS」，再按页面步骤为该设备安装证书。"), []),
+                SettingsSection(CWCWL("iPhone 和 iPad"), footer: CWCWL("下载描述文件后，在系统设置安装，再前往「通用 › 关于本机 › 证书信任设置」开启完全信任，最后打开 HTTPS 地址。"), []),
+                SettingsSection("Android", footer: CWCWL("下载 Android 证书，按接收页指引在系统设置中安装为 CA 证书，再打开 HTTPS 地址。系统菜单名称随品牌而异。"), [])
             ]
         }
     }
@@ -2971,7 +2971,7 @@ extension ReceiverViewController {
                 guard !Task.isCancelled else { return }
                 AppUpdatePolicy().failed()
                 if manual, self.settingsNavigation?.viewIfLoaded?.window != nil {
-                    self.alert(CWL("检查更新失败"), error.localizedDescription)
+                    self.alert(CWCWL("检查更新失败"), error.localizedDescription)
                 }
             }
         }
@@ -2984,7 +2984,7 @@ extension ReceiverViewController {
         let controller = UIHostingController(rootView: NavigationStack {
             history.toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(CWL("完成")) { [weak self] in self?.updateSheet?.dismiss(animated: true) }
+                    Button(CWCWL("完成")) { [weak self] in self?.updateSheet?.dismiss(animated: true) }
                 }
             }
         })
@@ -3016,64 +3016,64 @@ extension ReceiverViewController {
     // MARK: Root
 
     fileprivate func rootSettingsPage() -> SettingsPageController {
-        page(CWL("设置")) { [unowned self] in
+        page(CWCWL("设置")) { [unowned self] in
             var connection: [SettingsRow] = [
-                .page(CWL("使用说明"), icon: ("book.fill", .systemOrange)) { [unowned self] in self.usagePage() }
+                .page(CWCWL("使用说明"), icon: ("book.fill", .systemOrange)) { [unowned self] in self.usagePage() }
             ]
             if needsNetworkDetails {
-                connection.append(.page(CWL("Wi-Fi 与网络"), icon: ("wifi", .systemBlue), detail: { [unowned self] in
-                    self.running || self.waitingForNetwork ? nil : CWL("添加")
+                connection.append(.page(CWCWL("Wi-Fi 与网络"), icon: ("wifi", .systemBlue), detail: { [unowned self] in
+                    self.running || self.waitingForNetwork ? nil : CWCWL("添加")
                 }) { [unowned self] in self.wifiForm(adding: true) })
             }
-            connection.append(.page(CWL("Wi-Fi 预设"), icon: ("list.bullet", .systemBlue), detail: { WiFiPresetStore.selected()?.ssid ?? CWL("未选择") }) { [unowned self] in self.presetsPage() })
-            connection.append(.control(CWL("当前输出"), icon: ("point.3.connected.trianglepath.dotted", .systemIndigo), headUnitOutput))
+            connection.append(.page(CWCWL("Wi-Fi 预设"), icon: ("list.bullet", .systemBlue), detail: { WiFiPresetStore.selected()?.ssid ?? CWCWL("未选择") }) { [unowned self] in self.presetsPage() })
+            connection.append(.control(CWCWL("当前输出"), icon: ("point.3.connected.trianglepath.dotted", .systemIndigo), headUnitOutput))
             if supportsNinebotVehicle {
-                connection.append(.page(CWL("车辆配对"), icon: ("scooter", .systemBlue), detail: { [unowned self] in
-                    self.ninebotVehicle?.garage.selected?.name ?? CWL("未选车辆")
+                connection.append(.page(CWCWL("车辆配对"), icon: ("scooter", .systemBlue), detail: { [unowned self] in
+                    self.ninebotVehicle?.garage.selected?.name ?? CWCWL("未选车辆")
                 }) { [unowned self] in self.ninebotVehiclePage() })
             }
-            connection.append(.page(CWL("输出设置"), icon: ("slider.horizontal.3", .systemGray)) { [unowned self] in self.headUnitPage() })
+            connection.append(.page(CWCWL("输出设置"), icon: ("slider.horizontal.3", .systemGray)) { [unowned self] in self.headUnitPage() })
             if outputMode == .browser {
-                connection.append(.page(CWL("HTTPS 设置"), icon: ("lock.shield", .systemBlue)) { [unowned self] in self.httpsSettingsPage() })
+                connection.append(.page(CWCWL("HTTPS 设置"), icon: ("lock.shield", .systemBlue)) { [unowned self] in self.httpsSettingsPage() })
             }
             return [
-                SettingsSection(CWL("连接与输出"), connection),
+                SettingsSection(CWCWL("连接与输出"), connection),
                 SettingsSection("CarPlay", [
-                    .page(CWL("画面"), icon: ("rectangle.on.rectangle", .systemGreen), detail: { [unowned self] in
+                    .page(CWCWL("画面"), icon: ("rectangle.on.rectangle", .systemGreen), detail: { [unowned self] in
                         if self.outputMode.isZXMoto { return "800×400 · H.264 · 30 FPS" }
                         if self.outputMode.zeehoProfile.map({ $0 != .zeeho62 }) == true || (self.outputMode.motorcycleProfile != nil && self.outputMode.motorcycleProfile?.transport != .thinkerRide) { return "跟随仪表上报尺寸" }
-                        return self.outputMode.usesInstrumentWiFi ? CWL("仪表固定尺寸") : self.followsCarScreen ? CWL("跟随车机") : self.resolutionControl.selectedTitle.components(separatedBy: "（").first
+                        return self.outputMode.usesInstrumentWiFi ? CWCWL("仪表固定尺寸") : self.followsCarScreen ? CWCWL("跟随车机") : self.resolutionControl.selectedTitle.components(separatedBy: "（").first
                     }) { [unowned self] in self.displayPage() },
-                    .control(CWL("CarPlay 外观"), icon: ("circle.lefthalf.filled", .systemBlue), appearanceControl),
-                    .page(CWL("声音"), icon: ("speaker.wave.2.fill", .systemOrange), detail: { [unowned self] in
+                    .control(CWCWL("CarPlay 外观"), icon: ("circle.lefthalf.filled", .systemBlue), appearanceControl),
+                    .page(CWCWL("声音"), icon: ("speaker.wave.2.fill", .systemOrange), detail: { [unowned self] in
                         switch self.soundOutput {
-                        case .carWithin: return CWL("接收设备播放")
-                        case .phone: return CWL("iPhone 输出")
-                        case .browser: return CWL("Wi-Fi 伴音")
+                        case .carWithin: return CWCWL("接收设备播放")
+                        case .phone: return CWCWL("iPhone 输出")
+                        case .browser: return CWCWL("Wi-Fi 伴音")
                         }
                     }) { [unowned self] in self.soundPage() },
-                    .control(CWL("驾驶位"), icon: ("steeringwheel", .systemTeal), driveControl),
-                    .page(CWL("车辆名称与按钮"), icon: ("car.fill", .systemTeal)) { [unowned self] in self.vehiclePage() }
+                    .control(CWCWL("驾驶位"), icon: ("steeringwheel", .systemTeal), driveControl),
+                    .page(CWCWL("车辆名称与按钮"), icon: ("car.fill", .systemTeal)) { [unowned self] in self.vehiclePage() }
                 ]),
                 SettingsSection("电池", [
                     .page("电池与 BMS", icon: ("battery.100", .systemGreen)) { [unowned self] in self.antBMS.settingsPage() }
                 ]),
-                SettingsSection(CWL("后台与画中画"), footer: CWL("锁屏前，请在 iPhone「设置 › 通用 › CarPlay › CarWithin」中打开「锁定时允许 CarPlay」。后台运行会增加耗电。画中画仅显示实时画面。离开 App 时自动开启需打开 iPhone「设置 › 通用 › 画中画」中的自动选项。"), [
-                    .control(CWL("锁屏与后台继续运行"), icon: ("lock.fill", .systemPurple), keepAliveSwitch),
-                    .control(CWL("画中画开启时机"), icon: ("pip.fill", .systemIndigo), pictureInPictureTiming)
+                SettingsSection(CWCWL("后台与画中画"), footer: CWCWL("锁屏前，请在 iPhone「设置 › 通用 › CarPlay › CarWithin」中打开「锁定时允许 CarPlay」。后台运行会增加耗电。画中画仅显示实时画面。离开 App 时自动开启需打开 iPhone「设置 › 通用 › 画中画」中的自动选项。"), [
+                    .control(CWCWL("锁屏与后台继续运行"), icon: ("lock.fill", .systemPurple), keepAliveSwitch),
+                    .control(CWCWL("画中画开启时机"), icon: ("pip.fill", .systemIndigo), pictureInPictureTiming)
                 ]),
-                SettingsSection(CWL("支持"), [
-                    .externalLink(CWL("关注作者"), icon: ("heart.fill", .systemRed), detail: CWL("抖音")) {
+                SettingsSection(CWCWL("支持"), [
+                    .externalLink(CWCWL("关注作者"), icon: ("heart.fill", .systemRed), detail: CWCWL("抖音")) {
                         UIApplication.shared.open(Self.authorURL)
                     },
-                    .page(CWL("请我喝杯咖啡"), icon: ("cup.and.saucer.fill", .systemOrange)) {
+                    .page(CWCWL("请我喝杯咖啡"), icon: ("cup.and.saucer.fill", .systemOrange)) {
                         DeveloperSupportViewController()
                     },
-                    .page(CWL("诊断与实验"), icon: ("stethoscope", .systemTeal)) { [unowned self] in self.diagnosticsPage() },
-                    .externalLink(CWL("反馈与建议"), icon: ("bubble.left.and.bubble.right.fill", .systemBlue)) {
+                    .page(CWCWL("诊断与实验"), icon: ("stethoscope", .systemTeal)) { [unowned self] in self.diagnosticsPage() },
+                    .externalLink(CWCWL("反馈与建议"), icon: ("bubble.left.and.bubble.right.fill", .systemBlue)) {
                         UIApplication.shared.open(URL(string: "https://v.wjx.cn/vm/e5IX6eZ.aspx")!)
                     },
-                    .page(CWL("关于"), icon: ("info.circle.fill", .systemGray)) { [unowned self] in self.aboutPage() }
+                    .page(CWCWL("关于"), icon: ("info.circle.fill", .systemGray)) { [unowned self] in self.aboutPage() }
                 ])
             ]
         }
@@ -3082,89 +3082,89 @@ extension ReceiverViewController {
     // MARK: CarPlay 画面
 
     fileprivate func displayPage() -> SettingsPageController {
-        page(CWL("画面")) { [unowned self] in
+        page(CWCWL("画面")) { [unowned self] in
             if let profile = outputMode.motorcycleProfile {
-                return [SettingsSection(profile.title, footer: profile.instructions, [.info(CWL("仪表画面"), profile.detail)]),
+                return [SettingsSection(profile.title, footer: profile.instructions, [.info(CWCWL("仪表画面"), profile.detail)]),
                     viewAreaSection(),
-                    SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])]
+                    SettingsSection(CWCWL("图标"), [.control(CWCWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])]
             }
             if let cfmoto = cfmotoProfile {
-                let name = outputMode == .cfmoto5 ? CWL("春风 5 寸") : CWL("春风 6.2 寸")
+                let name = outputMode == .cfmoto5 ? CWCWL("春风 5 寸") : CWCWL("春风 6.2 寸")
                 return [
-                    SettingsSection(name, [.info(CWL("仪表画面"), "\(cfmoto.width)×\(cfmoto.height) · H.264 · PXC(TCP) · \(cfmoto.fps) FPS")]),
+                    SettingsSection(name, [.info(CWCWL("仪表画面"), "\(cfmoto.width)×\(cfmoto.height) · H.264 · PXC(TCP) · \(cfmoto.fps) FPS")]),
                     viewAreaSection(),
-                    SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
+                    SettingsSection(CWCWL("图标"), [.control(CWCWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
                 ]
             }
             if let profile = outputMode.zeehoProfile {
                 let size = profile != .zeeho62 ? "跟随仪表上报尺寸" : profile.preferredSize.description
                 return [
-                    SettingsSection(headUnitOutput.selectedTitle, [.info(CWL("仪表画面"), "\(size) · H.264 · 目标 \(selectedZeehoFrameRate.rawValue) FPS")]),
+                    SettingsSection(headUnitOutput.selectedTitle, [.info(CWCWL("仪表画面"), "\(size) · H.264 · 目标 \(selectedZeehoFrameRate.rawValue) FPS")]),
                     viewAreaSection(),
-                    SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
+                    SettingsSection(CWCWL("图标"), [.control(CWCWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
                 ]
             }
             if let mode = outputMode.ninebotMode {
                 let format: String
                 switch mode {
-                case .fiveInch: format = CWL("848×480 · H.264 · 最高 30 FPS")
-                case .sevenInch: format = CWL("1024×600 · H.264 · 最高 25 FPS")
-                case .fourThreeInch: format = CWL("480×272 · JPEG · 最高 10 FPS")
+                case .fiveInch: format = CWCWL("848×480 · H.264 · 最高 30 FPS")
+                case .sevenInch: format = CWCWL("1024×600 · H.264 · 最高 25 FPS")
+                case .fourThreeInch: format = CWCWL("480×272 · JPEG · 最高 10 FPS")
                 }
                 return [
                     SettingsSection(headUnitOutput.selectedTitle, [
-                        .info(CWL("仪表画面"), format)
+                        .info(CWCWL("仪表画面"), format)
                     ]),
                     viewAreaSection(),
-                    SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
+                    SettingsSection(CWCWL("图标"), [.control(CWCWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
                 ]
             }
             if outputMode == .tailing {
                 return [
-                    SettingsSection(CWL("台铃 4.3 寸"), footer: CWL("选择台铃输出时自动使用匹配的画面参数；切回其他输出后恢复原设置。"), [
-                        .info(CWL("仪表画面"), CWL("480×272 · JPEG · 最高 20 FPS")),
-                        .info(CWL("本机 CarPlay"), "960×544 · H.264 · 30 FPS")
+                    SettingsSection(CWCWL("台铃 4.3 寸"), footer: CWCWL("选择台铃输出时自动使用匹配的画面参数；切回其他输出后恢复原设置。"), [
+                        .info(CWCWL("仪表画面"), CWCWL("480×272 · JPEG · 最高 20 FPS")),
+                        .info(CWCWL("本机 CarPlay"), "960×544 · H.264 · 30 FPS")
                     ]),
                     viewAreaSection(),
-                    SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
+                    SettingsSection(CWCWL("图标"), [.control(CWCWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
                 ]
             }
             if outputMode.isZXMoto {
                 return [
-                    SettingsSection(outputMode.title, [.info(CWL("仪表画面"), "800×400 · H.264 · 30 FPS")]),
-                    SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
+                    SettingsSection(outputMode.title, [.info(CWCWL("仪表画面"), "800×400 · H.264 · 30 FPS")]),
+                    SettingsSection(CWCWL("图标"), [.control(CWCWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])
                 ]
             }
-            var size: [SettingsRow] = [.control(CWL("画面尺寸"), icon: ("aspectratio.fill", .systemGreen), sizeModeControl)]
+            var size: [SettingsRow] = [.control(CWCWL("画面尺寸"), icon: ("aspectratio.fill", .systemGreen), sizeModeControl)]
             if followsCarScreen {
-                size.append(.page(CWL("车机屏幕"), icon: ("display", .systemGreen), detail: { [unowned self] in
-                    self.targetScreen?.title ?? CWL("尚未记录")
+                size.append(.page(CWCWL("车机屏幕"), icon: ("display", .systemGreen), detail: { [unowned self] in
+                    self.targetScreen?.title ?? CWCWL("尚未记录")
                 }) { [unowned self] in self.screensPage() })
             }
-            size.append(.control(followsCarScreen ? CWL("最高分辨率") : CWL("分辨率"), icon: ("arrow.up.left.and.arrow.down.right", .systemGreen), resolutionControl))
+            size.append(.control(followsCarScreen ? CWCWL("最高分辨率") : CWCWL("分辨率"), icon: ("arrow.up.left.and.arrow.down.right", .systemGreen), resolutionControl))
             if !followsCarScreen {
-                size.append(.control(CWL("画面比例"), icon: ("aspectratio", .systemGreen), aspectRatioControl))
+                size.append(.control(CWCWL("画面比例"), icon: ("aspectratio", .systemGreen), aspectRatioControl))
             }
             if UIDevice.current.userInterfaceIdiom == .pad, modeControl.selectedSegmentIndex != 2 {
-                size.append(.control(CWL("CarPlay 方向"), icon: ("rotate.right.fill", .systemGreen), orientationControl))
+                size.append(.control(CWCWL("CarPlay 方向"), icon: ("rotate.right.fill", .systemGreen), orientationControl))
             }
             let plan = planDisplay(for: targetScreen)
             return [
                 SettingsSection(footer: (followsCarScreen
-                    ? CWL("启动时先用勾选的屏幕或最近一次设置。第一个网页接管后，窗口尺寸变化会在 CarWithin 回到前台时应用。更大的窗口按最高分辨率等比缩小。")
-                    : CWL("选择比例后按分辨率档位计算尺寸，短边至少 320 像素，实际值见下方。2K/4K 会增加发热和带宽。"))
-                    + (!followsCarScreen && outputMode != .browser ? CWL("\n此输出受 1920×1080 限制，较长的竖屏比例以实际尺寸为准。") : "")
-                    + CWL("\n下次启动：{1}×{2} · {3} FPS · {4}", [String(describing: plan.width), String(describing: plan.height), String(describing: plan.fps), String(describing: plan.codec.displayName)]), size),
-                SettingsSection(footer: CWL("自动帧率根据主网页选择 30 或 60 FPS。支持 H.265 的主网页会优先使用 H.265。"), [
-                    .control(CWL("视频编码"), icon: ("film.fill", .systemGreen), codecControl),
-                    .control(CWL("帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), frameRateControl)
+                    ? CWCWL("启动时先用勾选的屏幕或最近一次设置。第一个网页接管后，窗口尺寸变化会在 CarWithin 回到前台时应用。更大的窗口按最高分辨率等比缩小。")
+                    : CWCWL("选择比例后按分辨率档位计算尺寸，短边至少 320 像素，实际值见下方。2K/4K 会增加发热和带宽。"))
+                    + (!followsCarScreen && outputMode != .browser ? CWCWL("\n此输出受 1920×1080 限制，较长的竖屏比例以实际尺寸为准。") : "")
+                    + CWCWL("\n下次启动：{1}×{2} · {3} FPS · {4}", [String(describing: plan.width), String(describing: plan.height), String(describing: plan.fps), String(describing: plan.codec.displayName)]), size),
+                SettingsSection(footer: CWCWL("自动帧率根据主网页选择 30 或 60 FPS。支持 H.265 的主网页会优先使用 H.265。"), [
+                    .control(CWCWL("视频编码"), icon: ("film.fill", .systemGreen), codecControl),
+                    .control(CWCWL("帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), frameRateControl)
                 ]),
-                SettingsSection(footer: CWL("浏览器画面持续卡顿时，自动以更轻的画面重启 CarPlay（先降到 30 FPS，再降到 720P），每次连接最多两次。"), [
-                    .control(CWL("自动重启"), icon: ("arrow.clockwise", .systemGreen), autoRestartSwitch)
+                SettingsSection(footer: CWCWL("浏览器画面持续卡顿时，自动以更轻的画面重启 CarPlay（先降到 30 FPS，再降到 720P），每次连接最多两次。"), [
+                    .control(CWCWL("自动重启"), icon: ("arrow.clockwise", .systemGreen), autoRestartSwitch)
                 ]),
                 viewAreaSection(),
-                SettingsSection(CWL("图标"), footer: CWL("图标越小，一页放下的越多。可以在「车机屏幕」为不同屏幕保存图标大小。"), [
-                    .control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)
+                SettingsSection(CWCWL("图标"), footer: CWCWL("图标越小，一页放下的越多。可以在「车机屏幕」为不同屏幕保存图标大小。"), [
+                    .control(CWCWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)
                 ]),
                 SettingsSection(footer: editingLockedFooter, [])
             ].filter { !$0.rows.isEmpty || $0.footer != nil }
@@ -3173,11 +3173,11 @@ extension ReceiverViewController {
 
     /// Row on the display page that opens the CarPlay area editor for the current output.
     private func viewAreaSection() -> SettingsSection {
-        SettingsSection(footer: CWL("只让 CarPlay 画在输出画面的一部分，其余留黑。用于只显示画面一部分的仪表或自定义仪表布局。"), [
-            .page(CWL("CarPlay 显示区域"), icon: ("rectangle.inset.filled", .systemGreen), detail: { [unowned self] in
+        SettingsSection(footer: CWCWL("只让 CarPlay 画在输出画面的一部分，其余留黑。用于只显示画面一部分的仪表或自定义仪表布局。"), [
+            .page(CWCWL("CarPlay 显示区域"), icon: ("rectangle.inset.filled", .systemGreen), detail: { [unowned self] in
                 let plan = self.planDisplay(for: self.targetScreen)
                 let area = DisplayViewArea.load(output: self.outputMode.rawValue)
-                guard !area.isFull else { return CWL("全屏") }
+                guard !area.isFull else { return CWCWL("全屏") }
                 let rect = area.rect(width: plan.width, height: plan.height)
                 return "\(rect.width)×\(rect.height)"
             }) { [unowned self] in self.viewAreaPage() }
@@ -3192,12 +3192,12 @@ extension ReceiverViewController {
         summary.numberOfLines = 0
         summary.font = .preferredFont(forTextStyle: .footnote)
         summary.textColor = .secondaryLabel
-        return page(CWL("CarPlay 显示区域")) { [unowned self] in
+        return page(CWCWL("CarPlay 显示区域")) { [unowned self] in
             let plan = self.planDisplay(for: self.targetScreen)
             func refresh() {
                 let rect = DisplayViewArea.load(output: output).rect(width: plan.width, height: plan.height)
                 preview.update(width: plan.width, height: plan.height, area: rect)
-                summary.text = CWL("输出画面 {1}×{2}；CarPlay 区域 {3}×{4}，起点 ({5}, {6})。", [
+                summary.text = CWCWL("输出画面 {1}×{2}；CarPlay 区域 {3}×{4}，起点 ({5}, {6})。", [
                     String(plan.width), String(plan.height), String(rect.width), String(rect.height),
                     String(rect.x), String(rect.y)])
             }
@@ -3217,14 +3217,14 @@ extension ReceiverViewController {
             }
             return [
                 SettingsSection(self.headUnitOutput.selectedTitle, [.view(preview), .view(summary)]),
-                SettingsSection(CWL("边距"), footer: (self.editingLockedFooter.map { $0 + "\n" } ?? "")
-                    + CWL("按输出画面的像素计算，每种输出分别保存，下次启动 CarPlay 时生效。区域每边至少保留 320 像素。"), [
-                    margin(CWL("左"), \.left, limit: plan.width),
-                    margin(CWL("右"), \.right, limit: plan.width),
-                    margin(CWL("上"), \.top, limit: plan.height),
-                    margin(CWL("下"), \.bottom, limit: plan.height)
+                SettingsSection(CWCWL("边距"), footer: (self.editingLockedFooter.map { $0 + "\n" } ?? "")
+                    + CWCWL("按输出画面的像素计算，每种输出分别保存，下次启动 CarPlay 时生效。区域每边至少保留 320 像素。"), [
+                    margin(CWCWL("左"), \.left, limit: plan.width),
+                    margin(CWCWL("右"), \.right, limit: plan.width),
+                    margin(CWCWL("上"), \.top, limit: plan.height),
+                    margin(CWCWL("下"), \.bottom, limit: plan.height)
                 ]),
-                SettingsSection([.action(CWL("恢复全屏"), icon: ("arrow.up.left.and.arrow.down.right", .systemGray)) { [unowned self] in
+                SettingsSection([.action(CWCWL("恢复全屏"), icon: ("arrow.up.left.and.arrow.down.right", .systemGray)) { [unowned self] in
                     guard !self.running else { return }
                     DisplayViewArea.full.save(output: output)
                     (self.settingsNavigation?.topViewController as? SettingsPageController)?.reload()
@@ -3233,12 +3233,12 @@ extension ReceiverViewController {
         }
     }
 
-    /// Third level: screens CWL("跟随车机") has recorded. Tap to tick, swipe to delete.
+    /// Third level: screens CWCWL("跟随车机") has recorded. Tap to tick, swipe to delete.
     fileprivate func screensPage() -> SettingsPageController {
-        page(CWL("车机屏幕")) { [unowned self] in
+        page(CWCWL("车机屏幕")) { [unowned self] in
             let screens = CarScreenStore.screens()
             guard !screens.isEmpty else {
-                return [SettingsSection(footer: CWL("启动 CarPlay 后，在车机浏览器打开接收页，屏幕会自动记录在这里。"), [])]
+                return [SettingsSection(footer: CWCWL("启动 CarPlay 后，在车机浏览器打开接收页，屏幕会自动记录在这里。"), [])]
             }
             var rows: [SettingsRow] = screens.map { screen in
                 var row = SettingsRow.action(screen.title) { CarScreenStore.setDefault(screen.key) }
@@ -3250,19 +3250,19 @@ extension ReceiverViewController {
                 }
                 return row
             }
-            var latest = SettingsRow.action(CWL("不勾选，使用最近一次")) { CarScreenStore.setDefault(nil) }
+            var latest = SettingsRow.action(CWCWL("不勾选，使用最近一次")) { CarScreenStore.setDefault(nil) }
             latest.checked = { CarScreenStore.defaultKeyValue == nil }
             rows.append(latest)
             let iconRows = screens.map { screen in
                 SettingsRow.page(screen.title, detail: {
-                    ReceiverConfiguration.iconSizes.first { $0.widthMM == screen.iconWidthMM }?.title ?? CWL("跟随默认")
+                    ReceiverConfiguration.iconSizes.first { $0.widthMM == screen.iconWidthMM }?.title ?? CWCWL("跟随默认")
                 }) { [unowned self] in
                     self.screenIconSizePage(key: screen.key, title: screen.title)
                 }
             }
             return [
-                SettingsSection(footer: CWL("启动时使用勾选的屏幕。左滑可删除。"), rows),
-                SettingsSection(CWL("按屏幕设置图标大小"), iconRows)
+                SettingsSection(footer: CWCWL("启动时使用勾选的屏幕。左滑可删除。"), rows),
+                SettingsSection(CWCWL("按屏幕设置图标大小"), iconRows)
             ]
         }
     }
@@ -3271,24 +3271,24 @@ extension ReceiverViewController {
         page(title) {
             guard let screen = CarScreenStore.screens().first(where: { $0.key == key }) else { return [] }
             let choices: [(title: String, width: Int?)] =
-                [(CWL("跟随默认"), nil)] + ReceiverConfiguration.iconSizes.map { ($0.title, Optional($0.widthMM)) }
+                [(CWCWL("跟随默认"), nil)] + ReceiverConfiguration.iconSizes.map { ($0.title, Optional($0.widthMM)) }
             let rows = choices.map { choice in
                 var row = SettingsRow.action(choice.title) { CarScreenStore.setIconWidth(choice.width, for: key) }
                 row.checked = { screen.iconWidthMM == choice.width }
                 return row
             }
-            return [SettingsSection(footer: CWL("设置会在下次使用这块屏幕时应用。"), rows)]
+            return [SettingsSection(footer: CWCWL("设置会在下次使用这块屏幕时应用。"), rows)]
         }
     }
 
     // MARK: 声音 / 车辆
 
     fileprivate func soundPage() -> SettingsPageController {
-        page(CWL("声音")) { [unowned self] in
+        page(CWCWL("声音")) { [unowned self] in
             guard outputMode == .browser else {
                 let phone = SoundOutput.phone
                 return [SettingsSection(footer: phone.explanation + " 停止 CarPlay 后普通音乐仍无声时，先在这里或控制中心选中耳机，并检查媒体音量。", [
-                    .info(CWL("声音输出"), CWL("由 iPhone 输出")),
+                    .info(CWCWL("声音输出"), CWCWL("由 iPhone 输出")),
                     .info("当前声音路由", audioRouteDescription),
                     .control("选择耳机或扬声器", icon: ("headphones", .systemOrange), audioRoutePicker)
                 ])]
@@ -3304,7 +3304,7 @@ extension ReceiverViewController {
                 let icons = ["speaker.wave.2.fill", "iphone", "wifi"]
                 var row = SettingsRow.action(output.title, icon: (icons[output.rawValue], .systemOrange)) { [unowned self] in
                     guard !self.running else {
-                        self.alert(CWL("请先停止 CarPlay"), CWL("停止后即可修改声音输出。"))
+                        self.alert(CWCWL("请先停止 CarPlay"), CWCWL("停止后即可修改声音输出。"))
                         return
                     }
                     self.selectedSoundOutput = output
@@ -3315,21 +3315,21 @@ extension ReceiverViewController {
                 return row
             }
             let footer = videoOutputSwitch.isOn
-                ? CWL("更改在下次启动 CarPlay 时生效。使用 Wi-Fi 伴音时，通话和 Siri 留在 iPhone。")
-                : CWL("打开局域网接收页后可使用 Wi-Fi 伴音。更改在下次启动 CarPlay 时生效。")
+                ? CWCWL("更改在下次启动 CarPlay 时生效。使用 Wi-Fi 伴音时，通话和 Siri 留在 iPhone。")
+                : CWCWL("打开局域网接收页后可使用 Wi-Fi 伴音。更改在下次启动 CarPlay 时生效。")
             return [SettingsSection(footer: footer, rows)]
         }
     }
 
     fileprivate func vehiclePage() -> SettingsPageController {
-        page(CWL("车辆名称与按钮")) { [unowned self] in
+        page(CWCWL("车辆名称与按钮")) { [unowned self] in
             var sections: [SettingsSection] = []
             if modeControl.selectedSegmentIndex != 2 {
-                sections.append(SettingsSection(footer: CWL("车辆名称显示在 iPhone 的 CarPlay 车辆列表中。"), [
-                    .field(CWL("车辆名称"), nameField, placeholder: "CarWithin")
+                sections.append(SettingsSection(footer: CWCWL("车辆名称显示在 iPhone 的 CarPlay 车辆列表中。"), [
+                    .field(CWCWL("车辆名称"), nameField, placeholder: "CarWithin")
                 ]))
             }
-            var button: [SettingsRow] = [.control(CWL("显示车辆按钮"), icon: ("car.side.fill", .systemTeal), carButtonSwitch)]
+            var button: [SettingsRow] = [.control(CWCWL("显示车辆按钮"), icon: ("car.side.fill", .systemTeal), carButtonSwitch)]
             if let data = customVehicleIcon ?? Self.carButtonIcon, let image = UIImage(data: data) {
                 let thumbnail = UIImageView(image: image)
                 thumbnail.layer.cornerRadius = 8
@@ -3337,27 +3337,27 @@ extension ReceiverViewController {
                 thumbnail.widthAnchor.constraint(equalToConstant: 36).isActive = true
                 thumbnail.heightAnchor.constraint(equalToConstant: 36).isActive = true
                 let preview = UILabel()
-                preview.text = customVehicleIcon == nil ? CWL("当前图标 · 默认") : CWL("当前图标 · 自选图片")
+                preview.text = customVehicleIcon == nil ? CWCWL("当前图标 · 默认") : CWCWL("当前图标 · 自选图片")
                 preview.font = .preferredFont(forTextStyle: .body)
                 let row = UIStackView(arrangedSubviews: [thumbnail, preview])
                 row.spacing = 12; row.alignment = .center
                 button.append(.view(row))
             }
             if importingVehicleIcon {
-                button.append(.info(CWL("正在读取照片…"), ""))
+                button.append(.info(CWCWL("正在读取照片…"), ""))
             } else if !running {
-                button.append(.action(CWL("从照片选择图标"), icon: ("photo", .systemBlue)) { [unowned self] in
+                button.append(.action(CWCWL("从照片选择图标"), icon: ("photo", .systemBlue)) { [unowned self] in
                     self.pickVehicleIcon()
                 })
                 if customVehicleIcon != nil {
-                    button.append(.action(CWL("恢复默认图标")) { [unowned self] in
+                    button.append(.action(CWCWL("恢复默认图标")) { [unowned self] in
                         UserDefaults.standard.removeObject(forKey: Self.customVehicleIconKey)
                         self.reloadVisibleSettings()
                     })
                 }
             }
-            let footer = running ? CWL("停止 CarPlay 后可更换图标。") : CWL("图片会居中裁成正方形，下次启动 CarPlay 时生效。")
-            sections.append(SettingsSection(CWL("CarPlay 车辆按钮"), footer: footer, button))
+            let footer = running ? CWCWL("停止 CarPlay 后可更换图标。") : CWCWL("图片会居中裁成正方形，下次启动 CarPlay 时生效。")
+            sections.append(SettingsSection(CWCWL("CarPlay 车辆按钮"), footer: footer, button))
             return sections
         }
     }
@@ -3407,28 +3407,28 @@ extension ReceiverViewController {
             openNetworkSwitch.isOn = false; passwordLoadedForSSID = nil; passwordStatus.text = nil
         }
         activeWiFiForm = form
-        let title = isAdding ? CWL("添加 Wi-Fi") : editable ? CWL("编辑 Wi-Fi") : CWL("Wi-Fi 与网络")
+        let title = isAdding ? CWCWL("添加 Wi-Fi") : editable ? CWCWL("编辑 Wi-Fi") : CWCWL("Wi-Fi 与网络")
         let controller = page(title) { [unowned self] in
             var current: [SettingsRow] = []
             if canDetectWiFiName && editable {
-                current.append(.action(CWL("读取当前 Wi-Fi"), icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [unowned self] in
+                current.append(.action(CWCWL("读取当前 Wi-Fi"), icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [unowned self] in
                     guard !self.running else { return }
                     self.detectNetwork()
                 })
             }
             var fields: [SettingsRow] = []
             if modeControl.selectedSegmentIndex == 0 {
-                fields.append(.field(CWL("本机 IP 地址"), ipField))
+                fields.append(.field(CWCWL("本机 IP 地址"), ipField))
             }
             fields += [
-                .field(CWL("Wi-Fi 名称"), ssidField),
-                .field(CWL("密码"), passwordField, placeholder: CWL("开放网络留空")),
-                .control(CWL("开放网络（无密码）"), openNetworkSwitch),
-                .field(CWL("兼容信道"), channelField, placeholder: "36")
+                .field(CWCWL("Wi-Fi 名称"), ssidField),
+                .field(CWCWL("密码"), passwordField, placeholder: CWCWL("开放网络留空")),
+                .control(CWCWL("开放网络（无密码）"), openNetworkSwitch),
+                .field(CWCWL("兼容信道"), channelField, placeholder: "36")
             ]
             var sections: [SettingsSection] = []
             if !current.isEmpty { sections.append(SettingsSection(current)) }
-            sections.append(SettingsSection(footer: editingLockedFooter ?? CWL("返回自动保存。同名网络会更新原预设，兼容信道通常保持 36。"), fields))
+            sections.append(SettingsSection(footer: editingLockedFooter ?? CWCWL("返回自动保存。同名网络会更新原预设，兼容信道通常保持 36。"), fields))
             if editable, passwordStatus.text?.isEmpty == false { sections.append(SettingsSection([.note(passwordStatus)])) }
             return sections
         }
@@ -3442,7 +3442,7 @@ extension ReceiverViewController {
                 self.refreshNetworkSummary()
                 if WiFiCredentials.isTemporary(for: self.ssidField.text ?? "") {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                        self?.alert(CWL("Wi-Fi 密码仅本次使用"), WiFiCredentials.temporaryNotice)
+                        self?.alert(CWCWL("Wi-Fi 密码仅本次使用"), WiFiCredentials.temporaryNotice)
                     }
                 }
                 return
@@ -3453,7 +3453,7 @@ extension ReceiverViewController {
             self.refreshNetworkSummary()
             if let reason {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                    self?.alert(CWL("Wi-Fi 未保存"), reason)
+                    self?.alert(CWCWL("Wi-Fi 未保存"), reason)
                 }
             }
         }
@@ -3462,22 +3462,22 @@ extension ReceiverViewController {
 
     /// Select, edit or remove a saved Wi-Fi preset.
     fileprivate func presetsPage() -> SettingsPageController {
-        page(CWL("Wi-Fi 预设")) { [unowned self] in
+        page(CWCWL("Wi-Fi 预设")) { [unowned self] in
             let presets = WiFiPresetStore.presets()
             let editable = !running && !waitingForNetwork
             guard !presets.isEmpty else {
-                return [SettingsSection(footer: editable ? CWL("添加预设后，切换网络时可直接选用。") : editingLockedFooter, editable ? [
-                    .page(CWL("添加 Wi-Fi"), icon: ("plus", .systemBlue)) { [unowned self] in self.wifiForm(adding: true) }
+                return [SettingsSection(footer: editable ? CWCWL("添加预设后，切换网络时可直接选用。") : editingLockedFooter, editable ? [
+                    .page(CWCWL("添加 Wi-Fi"), icon: ("plus", .systemBlue)) { [unowned self] in self.wifiForm(adding: true) }
                 ] : [])]
             }
             let rows = presets.map { preset in
                 var row = SettingsRow.action(preset.ssid) { [unowned self] in if editable { self.applyWiFiPreset(preset) } }
-                if preset.isOpen { row.subtitle = { CWL("开放网络") } }
+                if preset.isOpen { row.subtitle = { CWCWL("开放网络") } }
                 row.checked = { WiFiPresetStore.selected()?.ssid == preset.ssid }
                 row.onDelete = { [unowned self] in
                     guard !self.running else { return }
                     do { try WiFiCredentials.forget(preset.ssid) }
-                    catch { self.alert(CWL("删除失败"), CWL("无法删除保存的密码，请重试。")); return }
+                    catch { self.alert(CWCWL("删除失败"), CWCWL("无法删除保存的密码，请重试。")); return }
                     WiFiPresetStore.remove(preset.ssid)
                     if self.ssidField.text == preset.ssid {
                         if let next = WiFiPresetStore.selected() { self.applyWiFiPreset(next) }
@@ -3491,9 +3491,9 @@ extension ReceiverViewController {
                 if !editable { row.onDelete = nil }
                 return row
             }
-            var sections = [SettingsSection(footer: editable ? CWL("轻点选用，左滑后确认删除。") : editingLockedFooter, rows)]
+            var sections = [SettingsSection(footer: editable ? CWCWL("轻点选用，左滑后确认删除。") : editingLockedFooter, rows)]
             if editable {
-                sections.append(SettingsSection([.page(CWL("编辑当前预设"), icon: ("pencil", .systemBlue)) { [unowned self] in self.wifiPage() }]))
+                sections.append(SettingsSection([.page(CWCWL("编辑当前预设"), icon: ("pencil", .systemBlue)) { [unowned self] in self.wifiPage() }]))
             }
             return sections
         }
@@ -3502,7 +3502,7 @@ extension ReceiverViewController {
     // MARK: 输出方式
 
     fileprivate func headUnitPage() -> SettingsPageController {
-        page(CWL("输出设置")) { [unowned self] in
+        page(CWCWL("输出设置")) { [unowned self] in
             switch outputMode {
             case .browser: return browserOutputSections()
             case .carLife: return carLifeOutputSections()
@@ -3510,9 +3510,9 @@ extension ReceiverViewController {
             case .tailing: return tailingOutputSections()
             case .zxmoto25, .zxmoto26:
                 return [SettingsSection(outputMode.title,
-                    footer: CWL("25款500RR 预设 192.168.13.1，26款500RR 预设 192.168.21.1，可手动修改。"), [
-                    .field(CWL("仪表 IP 地址"), zxmotoAddressField, placeholder: "192.168.21.1"),
-                    .field(CWL("镜像端口"), zxmotoPortField, placeholder: "11111"),
+                    footer: CWCWL("25款500RR 预设 192.168.13.1，26款500RR 预设 192.168.21.1，可手动修改。"), [
+                    .field(CWCWL("仪表 IP 地址"), zxmotoAddressField, placeholder: "192.168.21.1"),
+                    .field(CWCWL("镜像端口"), zxmotoPortField, placeholder: "11111"),
                     .note(zxmotoStatus)
                 ])]
             case .zeeho, .zeehoAE4i, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .qjSaisai450:
@@ -3521,93 +3521,93 @@ extension ReceiverViewController {
                 case .zeehoAE2: name = "极核 AE2 Pro 5 寸"
                 case .zeehoSEPlus: name = "极核 AE4 SE+ 升级版 5/5.5 寸"
                 case .qjSaisai450: name = outputMode.title
-                case .zeehoAE4i: name = CWL("极核 AE4i Pro+ 6.2 寸（2048×968）")
+                case .zeehoAE4i: name = CWCWL("极核 AE4i Pro+ 6.2 寸（2048×968）")
                 case .zeehoAE5i: name = "极核 AE5i Pro 6.2 寸（1024×600）"
                 default: name = "极核 AE4 MAX2+ 6.2 寸"
                 }
                 var rows: [SettingsRow] = []
                 if outputMode == .zeehoAE5i {
-                    rows.append(.info(CWL("画面规格"), "1024×600 · H.264"))
+                    rows.append(.info(CWCWL("画面规格"), "1024×600 · H.264"))
                 } else if outputMode == .qjSaisai450 {
-                    rows.append(.info(CWL("仪表画面"), "800×400 · H.264"))
+                    rows.append(.info(CWCWL("仪表画面"), "800×400 · H.264"))
                 } else {
                     rows.append(.control("自动查找仪表 IP", icon: ("network", .systemBlue), outputMode == .zeehoSEPlus ? zeehoSEPlusAutomaticSwitch : zeeho62AutomaticSwitch))
                 }
                 if outputMode == .zeehoAE4i {
-                    rows.append(.info(CWL("画面规格"), CWL("跟随仪表上报尺寸 · 最高 2048×968 · H.264")))
-                    rows.append(.control(CWL("仪表目标帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), zeehoAE4iFrameRateControl))
-                    rows.append(.control(CWL("编码码率"), icon: ("speedometer", .systemOrange), zeehoAE4iBitrateControl))
-                    rows.append(.control(CWL("编码档位"), icon: ("film", .systemIndigo), zeehoAE4iEncodeProfileControl))
-                    rows.append(.info(CWL("当前参数"), "\(selectedZeehoAE4iFrameRate.rawValue) FPS · \(selectedZeehoAE4iBitrate.title) · \(selectedZeehoAE4iEncodeProfile.title)"))
+                    rows.append(.info(CWCWL("画面规格"), CWCWL("跟随仪表上报尺寸 · 最高 2048×968 · H.264")))
+                    rows.append(.control(CWCWL("仪表目标帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), zeehoAE4iFrameRateControl))
+                    rows.append(.control(CWCWL("编码码率"), icon: ("speedometer", .systemOrange), zeehoAE4iBitrateControl))
+                    rows.append(.control(CWCWL("编码档位"), icon: ("film", .systemIndigo), zeehoAE4iEncodeProfileControl))
+                    rows.append(.info(CWCWL("当前参数"), "\(selectedZeehoAE4iFrameRate.rawValue) FPS · \(selectedZeehoAE4iBitrate.title) · \(selectedZeehoAE4iEncodeProfile.title)"))
                 }
                 if outputMode == .zeehoSEPlus {
-                    rows.append(.control(CWL("仪表目标帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), zeehoSEPlusFrameRateControl))
+                    rows.append(.control(CWCWL("仪表目标帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), zeehoSEPlusFrameRateControl))
                     rows.append(.control("CarPlay 画面", icon: ("aspectratio", .systemGreen), zeehoSEPlusCanvasControl))
                     rows.append(.control("视频发送方式", icon: ("film", .systemIndigo), zeehoSEPlusVideoModeControl))
                     rows.append(.info("当前发送方式", selectedZeehoVideoMode.title))
-                    rows.append(.info(CWL("使用说明"), "全宽适合本机 1600×770 仪表。直传兼容性待实测，黑屏时改回兼容转码。25 FPS 或启用 BMS 卡片时自动使用转码。锁屏时暂停手机预览，后台保持需开启。"))
+                    rows.append(.info(CWCWL("使用说明"), "全宽适合本机 1600×770 仪表。直传兼容性待实测，黑屏时改回兼容转码。25 FPS 或启用 BMS 卡片时自动使用转码。锁屏时暂停手机预览，后台保持需开启。"))
                 }
                 if usesAutomaticZeehoAddress {
                     rows.append(.info("仪表 IP", "连接时自动匹配，结果见日志"))
                 } else {
-                    rows.append(.field(CWL("仪表 IP 地址"), activeZeehoAddressField, placeholder: "192.168.0.1"))
+                    rows.append(.field(CWCWL("仪表 IP 地址"), activeZeehoAddressField, placeholder: "192.168.0.1"))
                 }
                 rows.append(.note(zeehoStatus))
                 if outputMode == .qjSaisai450 {
-                    return [SettingsSection(name, footer: CWL("先打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi，再启动 CarPlay。"), rows)]
+                    return [SettingsSection(name, footer: CWCWL("先打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi，再启动 CarPlay。"), rows)]
                 }
-                return [SettingsSection(name, footer: CWL("先在 CarWithin 点“启动本机 CarPlay”。若仪表没出画，保持 CarWithin 运行，再去极核 APP 打开仪表投屏导航。仪表出画后立刻切回或划掉极核 APP。声音由 iPhone 或蓝牙输出。"), rows)]
+                return [SettingsSection(name, footer: CWCWL("先在 CarWithin 点“启动本机 CarPlay”。若仪表没出画，保持 CarWithin 运行，再去极核 APP 打开仪表投屏导航。仪表出画后立刻切回或划掉极核 APP。声音由 iPhone 或蓝牙输出。"), rows)]
             case .cfmoto5, .cfmoto62:
                 return [SettingsSection(headUnitOutput.selectedTitle, footer: "iPhone 加入春风仪表 Wi-Fi 并开启仪表投屏，TCP 10920/10921/10922，探测 10930。留空 IP 时尝试同网段 .1，失败请填写实际仪表 IP。", [
-                    .field(CWL("仪表 IP 地址"), cfmotoAddressField, placeholder: "留空尝试 .1"),
+                    .field(CWCWL("仪表 IP 地址"), cfmotoAddressField, placeholder: "留空尝试 .1"),
                     .note(cfmotoStatus)
                 ] + instrumentQRRows())]
             case .ninebot, .ninebotSeven, .ninebot43:
                 let fiveInch = outputMode == .ninebot
                 let startup = ninebotInstructions
                 let keepOfficialApp = fiveInch
-                    ? CWL("没有画面时，保持 CarWithin 运行，再到九号出行开启投屏导航。仪表出画后，可尝试从多任务界面划掉九号出行；若仪表随之退出投屏，则该型号需要保留官方会话。")
-                    : CWL("九号出行必须保留在后台，不能从多任务界面划掉。切换 App 前请打开「锁屏与后台继续运行」。")
+                    ? CWCWL("没有画面时，保持 CarWithin 运行，再到九号出行开启投屏导航。仪表出画后，可尝试从多任务界面划掉九号出行；若仪表随之退出投屏，则该型号需要保留官方会话。")
+                    : CWCWL("九号出行必须保留在后台，不能从多任务界面划掉。切换 App 前请打开「锁屏与后台继续运行」。")
                 var instructions: [SettingsRow] = []
                 if offersNinebotVehicleAutoWake {
-                    instructions.append(.control(CWL("九号蓝牙自动唤醒"), icon: ("antenna.radiowaves.left.and.right", .systemBlue), ninebotVehicleAutoWakeSwitch))
+                    instructions.append(.control(CWCWL("九号蓝牙自动唤醒"), icon: ("antenna.radiowaves.left.and.right", .systemBlue), ninebotVehicleAutoWakeSwitch))
                     if supportsNinebotVehicle {
-                        instructions.append(.guide(CWL("车辆配对"), icon: ("scooter", .systemBlue),
-                            Self.ninebotVehicleInstructions + "\n" + CWL("切回九号出行可能覆盖活动密钥，届时可按提示重新配对。")))
+                        instructions.append(.guide(CWCWL("车辆配对"), icon: ("scooter", .systemBlue),
+                            Self.ninebotVehicleInstructions + "\n" + CWCWL("切回九号出行可能覆盖活动密钥，届时可按提示重新配对。")))
                     }
                 }
                 if !supportsNinebotVehicle || ninebotVehicle?.garage.selected == nil {
-                    instructions.append(.guide(CWL("启动顺序"), icon: ("play.circle", .systemBlue), startup))
-                    instructions.append(.guide(fiveInch ? CWL("没有画面时") : CWL("九号出行需保留后台"),
+                    instructions.append(.guide(CWCWL("启动顺序"), icon: ("play.circle", .systemBlue), startup))
+                    instructions.append(.guide(fiveInch ? CWCWL("没有画面时") : CWCWL("九号出行需保留后台"),
                                                icon: ("info.circle", .systemBlue), keepOfficialApp))
                 }
                 if fiveInch {
-                    instructions.append(.guide(CWL("端口被占用"), icon: ("exclamationmark.triangle", .systemOrange),
-                        CWL("若提示 UDP 5012 被占用，先停止 CarWithin，退出九号出行投屏导航及其他投屏 App，再按上面的顺序重试。")))
+                    instructions.append(.guide(CWCWL("端口被占用"), icon: ("exclamationmark.triangle", .systemOrange),
+                        CWCWL("若提示 UDP 5012 被占用，先停止 CarWithin，退出九号出行投屏导航及其他投屏 App，再按上面的顺序重试。")))
                 }
                 if outputMode == .ninebot43, let report = NinebotOutput.lastProjectionReport {
-                    instructions.append(.guide(CWL("最近一次 4.3 寸投屏记录"), icon: ("doc.text", .systemGray), report))
+                    instructions.append(.guide(CWCWL("最近一次 4.3 寸投屏记录"), icon: ("doc.text", .systemGray), report))
                 }
                 return [
                     SettingsSection(headUnitOutput.selectedTitle, [
-                        .field(CWL("仪表 IP 地址"), activeNinebotAddressField, placeholder: outputMode == .ninebot43 ? "192.168.169.1" : "192.168.1.1"),
+                        .field(CWCWL("仪表 IP 地址"), activeNinebotAddressField, placeholder: outputMode == .ninebot43 ? "192.168.169.1" : "192.168.1.1"),
                         .note(ninebotStatus)
                     ]),
-                    SettingsSection(CWL("使用说明"), instructions)
+                    SettingsSection(CWCWL("使用说明"), instructions)
                 ]
             default:
                 guard let profile = outputMode.motorcycleProfile else { return [] }
-                var rows: [SettingsRow] = [.info(CWL("仪表画面"), profile.detail),
-                    .field(CWL("仪表 IP 地址"), motorcycleAddressField, placeholder: profile.defaultAddress.isEmpty ? CWL("留空自动查找") : profile.defaultAddress), .note(motorcycleStatus)]
+                var rows: [SettingsRow] = [.info(CWCWL("仪表画面"), profile.detail),
+                    .field(CWCWL("仪表 IP 地址"), motorcycleAddressField, placeholder: profile.defaultAddress.isEmpty ? CWCWL("留空自动查找") : profile.defaultAddress), .note(motorcycleStatus)]
                 if profile.usesEryaPorts {
-                    rows.append(.field(CWL("画面 TCP 端口"), eryaVideoPortField, placeholder: "11111"))
-                    rows.append(.field(CWL("控制 TCP 端口"), eryaControlPortField, placeholder: "11113"))
+                    rows.append(.field(CWCWL("画面 TCP 端口"), eryaVideoPortField, placeholder: "11111"))
+                    rows.append(.field(CWCWL("控制 TCP 端口"), eryaControlPortField, placeholder: "11113"))
                 }
                 rows += instrumentQRRows()
                 if profile.transport == .thinkerRide {
-                    let name = UserDefaults.standard.string(forKey: motorcycleBluetoothKey + "-name") ?? CWL("尚未选择")
-                    rows.append(.info(CWL("仪表蓝牙"), name))
-                    rows.append(.action(CWL("扫描并选择仪表蓝牙"), icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [unowned self] in
+                    let name = UserDefaults.standard.string(forKey: motorcycleBluetoothKey + "-name") ?? CWCWL("尚未选择")
+                    rows.append(.info(CWCWL("仪表蓝牙"), name))
+                    rows.append(.action(CWCWL("扫描并选择仪表蓝牙"), icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [unowned self] in
                         self.scanMotorcycleBluetooth()
                     })
                 }
@@ -3618,27 +3618,27 @@ extension ReceiverViewController {
 
     private func airPlayOutputSections() -> [SettingsSection] {
         [
-            SettingsSection(CWL("AirPlay（实验）"), footer: CWL("在主界面的 AirPlay 连接卡选择设备。画面有缓冲，触控在 iPhone 上操作，声音沿用 iPhone 或车机蓝牙。"), [
-                .field(CWL("播放端口"), videoOutputPortField),
+            SettingsSection(CWCWL("AirPlay（实验）"), footer: CWCWL("在主界面的 AirPlay 连接卡选择设备。画面有缓冲，触控在 iPhone 上操作，声音沿用 iPhone 或车机蓝牙。"), [
+                .field(CWCWL("播放端口"), videoOutputPortField),
                 .note(airPlayStatus)
             ])
         ]
     }
 
     private func prepareExternalOutput(configuration: ReceiverConfiguration) {
-        if configuration.zeehoAddress != nil { updateZeehoStatus(CWL("正在连接极核仪表…")) }
-        if configuration.motorcycleProfile != nil { updateMotorcycleStatus(CWL("正在连接摩托车仪表…")) }
+        if configuration.zeehoAddress != nil { updateZeehoStatus(CWCWL("正在连接极核仪表…")) }
+        if configuration.motorcycleProfile != nil { updateMotorcycleStatus(CWCWL("正在连接摩托车仪表…")) }
         if configuration.cfmotoProfile != nil { updateCfmotoStatus("正在推流到春风仪表…") }
-        if configuration.ninebotAddress != nil { updateNinebotStatus(CWL("正在连接九号仪表…")) }
-        if configuration.tailingAddress != nil { updateTailingStatus(CWL("正在连接台铃仪表…")) }
-        if configuration.zxmotoAddress != nil { updateZxMotoStatus(CWL("正在连接 ZxMoto 仪表…")) }
+        if configuration.ninebotAddress != nil { updateNinebotStatus(CWCWL("正在连接九号仪表…")) }
+        if configuration.tailingAddress != nil { updateTailingStatus(CWCWL("正在连接台铃仪表…")) }
+        if configuration.zxmotoAddress != nil { updateZxMotoStatus(CWCWL("正在连接 ZxMoto 仪表…")) }
         if configuration.carLifeEnabled {
-            updateCarLifeStatus(CWL("正在等待车机连接…"))
+            updateCarLifeStatus(CWCWL("正在等待车机连接…"))
         }
         guard let id = configuration.airPlayStreamID, let port = configuration.videoOutputPort else { return }
         airPlayStreamID = id
         airPlayStreamURL = URL(string: "http://\(configuration.address):\(port)/airplay/\(id.uuidString)/master.m3u8")
-        updateAirPlayStatus(CWL("正在准备直播画面…"))
+        updateAirPlayStatus(CWCWL("正在准备直播画面…"))
     }
 
     private var airPlaySourceIsStale: Bool {
@@ -3650,7 +3650,7 @@ extension ReceiverViewController {
         guard running, outputMode == .airPlay else { return }
         if airPlaySourceIsStale {
             // Reloading old HLS segments cannot restore the CarPlay producer.
-            restartCarPlay(reason: CWL("AirPlay 长时间未收到新画面，重新建立 CarPlay 会话"))
+            restartCarPlay(reason: CWCWL("AirPlay 长时间未收到新画面，重新建立 CarPlay 会话"))
         } else {
             startAirPlayTransport()
         }
@@ -3683,7 +3683,7 @@ extension ReceiverViewController {
         }
         #if DEBUG
         airPlayDiagnostic = ""
-        log(CWL("AirPlay HLS 已就绪：{1}", [String(describing: url.absoluteString)]))
+        log(CWCWL("AirPlay HLS 已就绪：{1}", [String(describing: url.absoluteString)]))
         #endif
         airPlayTimeObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             DispatchQueue.main.async { [weak self] in self?.refreshAirPlayPlaybackStatus() }
@@ -3715,7 +3715,7 @@ extension ReceiverViewController {
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map { "\($0.portType.rawValue)/\($0.portName)" }.joined(separator: ", ")
         let error = item.error as NSError?
         let errorDetail = error.map { "\($0.domain)(\($0.code)) \($0.localizedDescription)" } ?? "–"
-        let diagnostic = CWL("AirPlay 播放器：item={1} time={2} 外部视频={3} 路由={4} 等待={5} 错误={6}", [String(describing: item.status.rawValue), String(describing: player.timeControlStatus.rawValue), String(describing: player.isExternalPlaybackActive), String(describing: outputs), String(describing: player.reasonForWaitingToPlay?.rawValue ?? "–"), String(describing: errorDetail)])
+        let diagnostic = CWCWL("AirPlay 播放器：item={1} time={2} 外部视频={3} 路由={4} 等待={5} 错误={6}", [String(describing: item.status.rawValue), String(describing: player.timeControlStatus.rawValue), String(describing: player.isExternalPlaybackActive), String(describing: outputs), String(describing: player.reasonForWaitingToPlay?.rawValue ?? "–"), String(describing: errorDetail)])
         if diagnostic != airPlayDiagnostic { airPlayDiagnostic = diagnostic; log(diagnostic) }
         #endif
         let now = ProcessInfo.processInfo.systemUptime
@@ -3726,24 +3726,24 @@ extension ReceiverViewController {
         let sourceStale = airPlaySourceIsStale
         if sourceStale != airPlaySourceWasStale {
             airPlaySourceWasStale = sourceStale
-            log(sourceStale ? CWL("已超过 10 秒未收到新画面，可重试连接 CarPlay。") : CWL("AirPlay 已恢复接收新画面。"))
+            log(sourceStale ? CWCWL("已超过 10 秒未收到新画面，可重试连接 CarPlay。") : CWCWL("AirPlay 已恢复接收新画面。"))
         }
         let paused = item.status == .readyToPlay && player.timeControlStatus == .paused
         airPlayRetryButton.isHidden = item.status != .failed && !sourceStale && !prolongedWait && !paused
         if sourceStale {
-            updateAirPlayStatus(CWL("已超过 10 秒未收到新画面，可重试连接 CarPlay。"))
+            updateAirPlayStatus(CWCWL("已超过 10 秒未收到新画面，可重试连接 CarPlay。"))
             return
         }
         if item.status == .failed {
-            updateAirPlayStatus(CWL("AirPlay 画面加载失败，可以重试。"))
+            updateAirPlayStatus(CWCWL("AirPlay 画面加载失败，可以重试。"))
             return
         }
         if player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
-            updateAirPlayStatus(prolongedWait ? CWL("AirPlay 缓冲时间较长，可以重试。") : CWL("AirPlay 正在缓冲画面…"))
+            updateAirPlayStatus(prolongedWait ? CWCWL("AirPlay 缓冲时间较长，可以重试。") : CWCWL("AirPlay 正在缓冲画面…"))
             return
         }
         if paused {
-            updateAirPlayStatus(CWL("AirPlay 已暂停，可以重试。"))
+            updateAirPlayStatus(CWCWL("AirPlay 已暂停，可以重试。"))
             return
         }
         let defaults = UserDefaults.standard
@@ -3751,60 +3751,60 @@ extension ReceiverViewController {
             let route = AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }
             if let name = route?.portName, !name.isEmpty {
                 defaults.set(name, forKey: Self.lastAirPlayDeviceKey)
-                updateAirPlayStatus(CWL("正在投放到 {1}", [String(describing: name)]))
+                updateAirPlayStatus(CWCWL("正在投放到 {1}", [String(describing: name)]))
             } else {
-                updateAirPlayStatus(CWL("正在通过 AirPlay 投放"))
+                updateAirPlayStatus(CWCWL("正在通过 AirPlay 投放"))
             }
         } else if let previous = defaults.string(forKey: Self.lastAirPlayDeviceKey) {
-            updateAirPlayStatus(CWL("上次设备：{1}", [String(describing: previous)]))
+            updateAirPlayStatus(CWCWL("上次设备：{1}", [String(describing: previous)]))
         } else {
-            updateAirPlayStatus(CWL("画面已就绪，可选择设备。"))
+            updateAirPlayStatus(CWCWL("画面已就绪，可选择设备。"))
         }
     }
 
     private func tailingOutputSections() -> [SettingsSection] {
         [
-            SettingsSection(CWL("台铃 4.3 寸"), footer: CWL("适用于 TL-DASH-V2 仪表。iPhone 加入仪表 Wi-Fi，在「Wi-Fi 与网络」填写该网络信息；开启仪表投屏后启动 CarPlay。请先退出其他投屏 App。"), [
-                .field(CWL("仪表 IP 地址"), tailingAddressField, placeholder: "192.168.1.1")
+            SettingsSection(CWCWL("台铃 4.3 寸"), footer: CWCWL("适用于 TL-DASH-V2 仪表。iPhone 加入仪表 Wi-Fi，在「Wi-Fi 与网络」填写该网络信息；开启仪表投屏后启动 CarPlay。请先退出其他投屏 App。"), [
+                .field(CWCWL("仪表 IP 地址"), tailingAddressField, placeholder: "192.168.1.1")
             ]),
-            SettingsSection(footer: CWL("仪表输出固定为 480×272、JPEG，最高 20 FPS。本机 CarPlay 使用 H.264、960×544、30 FPS。声音由 iPhone／蓝牙输出；仪表不回传触控。"), [.note(tailingStatus)])
+            SettingsSection(footer: CWCWL("仪表输出固定为 480×272、JPEG，最高 20 FPS。本机 CarPlay 使用 H.264、960×544、30 FPS。声音由 iPhone／蓝牙输出；仪表不回传触控。"), [.note(tailingStatus)])
         ]
     }
 
     private func carLifeOutputSections() -> [SettingsSection] {
         [
-            SettingsSection("CarLife", footer: CWL("车机与 iPhone 连同一个 Wi-Fi，打开车机上的 CarLife 后启动 CarPlay。使用 H.264，最高 1080p、30 FPS。"), [
-                .field(CWL("车机 IP 地址"), carLifeAddressField, placeholder: CWL("留空自动发现"))
+            SettingsSection("CarLife", footer: CWCWL("车机与 iPhone 连同一个 Wi-Fi，打开车机上的 CarLife 后启动 CarPlay。使用 H.264，最高 1080p、30 FPS。"), [
+                .field(CWCWL("车机 IP 地址"), carLifeAddressField, placeholder: CWCWL("留空自动发现"))
             ]),
-            SettingsSection(CWL("连接状态"), footer: CWL("CarLife 传输画面和触控，声音走 iPhone 与车机的蓝牙。"), [.note(carLifeStatus)])
+            SettingsSection(CWCWL("连接状态"), footer: CWCWL("CarLife 传输画面和触控，声音走 iPhone 与车机的蓝牙。"), [.note(carLifeStatus)])
         ]
     }
 
     private func browserOutputSections() -> [SettingsSection] {
         let controls: [SettingsRow] = [
-            .control(CWL("局域网接收页"), icon: ("globe", .systemTeal), videoOutputSwitch)
+            .control(CWCWL("局域网接收页"), icon: ("globe", .systemTeal), videoOutputSwitch)
         ]
-        let footer = videoOutputSwitch.isOn ? nil : CWL("开启后，同一局域网的浏览器可以查看并触控 CarPlay。")
+        let footer = videoOutputSwitch.isOn ? nil : CWCWL("开启后，同一局域网的浏览器可以查看并触控 CarPlay。")
         let browser = SettingsSection(footer: footer, controls)
         guard videoOutputSwitch.isOn else { return [browser] }
-        var httpRows: [SettingsRow] = [.field(CWL("HTTP 端口"), videoOutputPortField), browserAddressRow(secure: false)]
-        httpRows.append(.action(CWL("刷新地址"), icon: ("arrow.clockwise", .systemBlue)) { [unowned self] in
+        var httpRows: [SettingsRow] = [.field(CWCWL("HTTP 端口"), videoOutputPortField), browserAddressRow(secure: false)]
+        httpRows.append(.action(CWCWL("刷新地址"), icon: ("arrow.clockwise", .systemBlue)) { [unowned self] in
                 self.refreshNetworkAddresses()
                 self.reloadVisibleSettings()
             })
-        httpRows.append(.action(CWL("在本机浏览器打开")) { [unowned self] in
+        httpRows.append(.action(CWCWL("在本机浏览器打开")) { [unowned self] in
             guard self.running, let url = self.localBrowserURL else {
-                self.alert(CWL("请先启动 CarPlay"), CWL("启动后就可以在本机浏览器查看画面。"))
+                self.alert(CWCWL("请先启动 CarPlay"), CWCWL("启动后就可以在本机浏览器查看画面。"))
                 return
             }
             UIApplication.shared.open(url)
         })
         return [
             browser,
-            SettingsSection(CWL("HTTP · 兼容模式"), httpRows),
-            SettingsSection(CWL("高级"), footer: CWL("浏览器性能默认自动。低延迟频繁跳帧时会回到兼容模式。"), [
-                .control(CWL("浏览器性能"), icon: ("speedometer", .systemBlue), performanceControl),
-                .control(CWL("显示触摸点"), icon: ("hand.tap.fill", .systemOrange), showTouchesSwitch)
+            SettingsSection(CWCWL("HTTP · 兼容模式"), httpRows),
+            SettingsSection(CWCWL("高级"), footer: CWCWL("浏览器性能默认自动。低延迟频繁跳帧时会回到兼容模式。"), [
+                .control(CWCWL("浏览器性能"), icon: ("speedometer", .systemBlue), performanceControl),
+                .control(CWCWL("显示触摸点"), icon: ("hand.tap.fill", .systemOrange), showTouchesSwitch)
             ])
         ]
     }
@@ -3821,42 +3821,42 @@ extension ReceiverViewController {
         if let domain = HTTPSConfiguration.normalizedDomain(input) {
             HTTPSConfiguration.domain = domain
         } else if input.isEmpty { HTTPSConfiguration.domain = "" }
-        else { httpsStatus.text = CWL("域名格式应为 name.duckdns.org，不包含协议或端口。"); return }
+        else { httpsStatus.text = CWCWL("域名格式应为 name.duckdns.org，不包含协议或端口。"); return }
         do {
             try HTTPSConfiguration.saveSecret(Data((httpsTokenField.text ?? "").utf8), name: "duckToken")
-            httpsStatus.text = CWL("配置已保存，停止并重新启动 CarPlay 后使用新证书或地址。")
-        } catch { httpsStatus.text = CWL("无法安全保存 Token，请重试。") }
+            httpsStatus.text = CWCWL("配置已保存，停止并重新启动 CarPlay 后使用新证书或地址。")
+        } catch { httpsStatus.text = CWCWL("无法安全保存 Token，请重试。") }
         refreshVideoOutputSummary()
     }
 
     fileprivate func httpsSettingsPage() -> SettingsPageController {
-        let controller = page(CWL("HTTPS 设置")) { [unowned self] in
+        let controller = page(CWCWL("HTTPS 设置")) { [unowned self] in
             self.httpsMode.isEnabled = !self.running
             self.httpsDomainField.isEnabled = !self.running
             self.httpsTokenField.isEnabled = !self.running
-            var sections = [SettingsSection(CWL("地址与证书"), footer: self.editingLockedFooter ?? CWL("本地 IP 和 sslip.io 使用这台设备的本地根证书。DuckDNS 可使用自行申请的公开 CA 证书。"), [
-                .control(CWL("地址方案"), icon: ("globe", .systemTeal), self.httpsMode),
-                .field(CWL("HTTPS 端口"), self.secureVideoOutputPortField), self.browserAddressRow(secure: true)
+            var sections = [SettingsSection(CWCWL("地址与证书"), footer: self.editingLockedFooter ?? CWCWL("本地 IP 和 sslip.io 使用这台设备的本地根证书。DuckDNS 可使用自行申请的公开 CA 证书。"), [
+                .control(CWCWL("地址方案"), icon: ("globe", .systemTeal), self.httpsMode),
+                .field(CWCWL("HTTPS 端口"), self.secureVideoOutputPortField), self.browserAddressRow(secure: true)
             ])]
             switch HTTPSConfiguration.mode {
             case .local:
-                sections.append(SettingsSection(footer: CWL("在接收设备的 HTTP 页面点「配置 HTTPS」，安装并信任本机根证书。"), [
-                    .page(CWL("证书安装说明"), icon: ("doc.text", .systemBlue)) { [unowned self] in self.httpsHelpPage() }
+                sections.append(SettingsSection(footer: CWCWL("在接收设备的 HTTP 页面点「配置 HTTPS」，安装并信任本机根证书。"), [
+                    .page(CWCWL("证书安装说明"), icon: ("doc.text", .systemBlue)) { [unowned self] in self.httpsHelpPage() }
                 ]))
             case .sslip:
-                sections.append(SettingsSection(footer: CWL("地址根据手机当前 IP 自动生成，无需账号；DNS 解析需要网络。仍需在接收设备信任本机根证书。只改变域名，不保证绕过特斯拉的私网限制。"), [
-                    .page(CWL("证书安装说明"), icon: ("doc.text", .systemBlue)) { [unowned self] in self.httpsHelpPage() }
+                sections.append(SettingsSection(footer: CWCWL("地址根据手机当前 IP 自动生成，无需账号；DNS 解析需要网络。仍需在接收设备信任本机根证书。只改变域名，不保证绕过特斯拉的私网限制。"), [
+                    .page(CWCWL("证书安装说明"), icon: ("doc.text", .systemBlue)) { [unowned self] in self.httpsHelpPage() }
                 ]))
             case .duckDNS:
-                sections.append(SettingsSection("DuckDNS", footer: CWL("先在 duckdns.org 注册自己的域名。Token 可修改账号中的域名，请像密码一样保管；仅保存在本机 Keychain。此处将域名指向当前局域网地址，不开放公网端口。"), [
-                    .externalLink(CWL("注册或管理域名"), icon: ("link", .systemBlue)) { UIApplication.shared.open(URL(string: "https://www.duckdns.org")!) },
-                    .field(CWL("域名"), self.httpsDomainField, placeholder: "name.duckdns.org"),
+                sections.append(SettingsSection("DuckDNS", footer: CWCWL("先在 duckdns.org 注册自己的域名。Token 可修改账号中的域名，请像密码一样保管；仅保存在本机 Keychain。此处将域名指向当前局域网地址，不开放公网端口。"), [
+                    .externalLink(CWCWL("注册或管理域名"), icon: ("link", .systemBlue)) { UIApplication.shared.open(URL(string: "https://www.duckdns.org")!) },
+                    .field(CWCWL("域名"), self.httpsDomainField, placeholder: "name.duckdns.org"),
                     .field("Token", self.httpsTokenField),
-                    .action(CWL("更新到当前 IP")) { [unowned self] in self.updateDuckDNS() }
+                    .action(CWCWL("更新到当前 IP")) { [unowned self] in self.updateDuckDNS() }
                 ]))
-                sections.append(SettingsSection(CWL("受信任证书"), footer: CWL("使用 ACME DNS-01 等方式在外部申请该域名的公开证书，导出包含私钥与完整证书链的 P12 后导入。当前不自动签发或续期；到期后需重新导入。仅在本机受信任不能保证车机信任；域名和证书也不能保证绕过车机的私网限制。"), [
-                    .action(CWL("导入 P12 证书")) { [unowned self] in self.chooseHTTPSCertificate() },
-                    .info(CWL("证书文件"), (try? HTTPSConfiguration.secret("certificate")) == nil ? CWL("尚未导入") : CWL("已保存，启动时校验"))
+                sections.append(SettingsSection(CWCWL("受信任证书"), footer: CWCWL("使用 ACME DNS-01 等方式在外部申请该域名的公开证书，导出包含私钥与完整证书链的 P12 后导入。当前不自动签发或续期；到期后需重新导入。仅在本机受信任不能保证车机信任；域名和证书也不能保证绕过车机的私网限制。"), [
+                    .action(CWCWL("导入 P12 证书")) { [unowned self] in self.chooseHTTPSCertificate() },
+                    .info(CWCWL("证书文件"), (try? HTTPSConfiguration.secret("certificate")) == nil ? CWCWL("尚未导入") : CWCWL("已保存，启动时校验"))
                 ]))
             }
             sections.append(SettingsSection([.note(self.httpsStatus), .note(self.portStatus)]))
@@ -3867,12 +3867,12 @@ extension ReceiverViewController {
     }
 
     private func updateDuckDNS() {
-        guard !running, let address = browserAddress else { httpsStatus.text = CWL("请先停止 CarPlay，并连接 Wi-Fi。"); return }
+        guard !running, let address = browserAddress else { httpsStatus.text = CWCWL("请先停止 CarPlay，并连接 Wi-Fi。"); return }
         saveHTTPSFields()
         guard HTTPSConfiguration.normalizedDomain(httpsDomainField.text ?? "") != nil else { return }
-        httpsStatus.text = CWL("正在更新解析…")
+        httpsStatus.text = CWCWL("正在更新解析…")
         Task { [weak self] in
-            do { try await HTTPSConfiguration.updateDNS(address: address); self?.httpsStatus.text = CWL("解析已更新到 {1}，DNS 缓存生效可能需要稍等。", [String(describing: address)]) }
+            do { try await HTTPSConfiguration.updateDNS(address: address); self?.httpsStatus.text = CWCWL("解析已更新到 {1}，DNS 缓存生效可能需要稍等。", [String(describing: address)]) }
             catch { self?.httpsStatus.text = error.localizedDescription }
         }
     }
@@ -3880,7 +3880,7 @@ extension ReceiverViewController {
     private func chooseHTTPSCertificate() {
         guard !running else { return }
         saveHTTPSFields()
-        guard HTTPSConfiguration.normalizedDomain(httpsDomainField.text ?? "") != nil else { httpsStatus.text = CWL("请先填写有效域名。"); return }
+        guard HTTPSConfiguration.normalizedDomain(httpsDomainField.text ?? "") != nil else { httpsStatus.text = CWCWL("请先填写有效域名。"); return }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType(filenameExtension: "p12") ?? .data, UTType(filenameExtension: "pfx") ?? .data], asCopy: true)
         picker.delegate = self
         (settingsNavigation ?? self).present(picker, animated: true)
@@ -3888,31 +3888,31 @@ extension ReceiverViewController {
 
     private func browserAddressRow(secure: Bool) -> SettingsRow {
         let address = { [unowned self] in secure ? self.secureBrowserURL : self.browserURL }
-        var row = SettingsRow.action(secure ? CWL("复制 HTTPS 地址") : CWL("复制 HTTP 地址")) { [unowned self] in
+        var row = SettingsRow.action(secure ? CWCWL("复制 HTTPS 地址") : CWCWL("复制 HTTP 地址")) { [unowned self] in
             self.copySettingsAddress(address())
         }
-        row.subtitle = { address() ?? CWL("地址暂不可用") }
+        row.subtitle = { address() ?? CWCWL("地址暂不可用") }
         return row
     }
 
     private func copySettingsAddress(_ url: String?) {
         guard let url else {
-            alert(CWL("无法复制地址"), browserPortError ?? CWL("请先连接 Wi-Fi。"))
+            alert(CWCWL("无法复制地址"), browserPortError ?? CWCWL("请先连接 Wi-Fi。"))
             return
         }
         UIPasteboard.general.string = url
-        alert(CWL("已复制"), url)
+        alert(CWCWL("已复制"), url)
     }
 
     // MARK: 日志 / 实验 / 关于
 
     fileprivate func logPage() -> SettingsPageController {
-        let controller = page(CWL("日志")) { [unowned self] in
+        let controller = page(CWCWL("日志")) { [unowned self] in
             [
-                SettingsSection(footer: CWL("最近 200 条，不含 Wi-Fi 密码和 MFi 私钥。"), [.view(logView)]),
-                SettingsSection([.action(CWL("复制日志"), icon: ("doc.on.doc.fill", .systemBlue)) { [unowned self] in
-                    self.copyLog(); self.alert(CWL("已复制"), CWL("日志已复制到剪贴板。"))
-                }, .action(CWL("导出诊断日志"), icon: ("square.and.arrow.up", .systemBlue)) { [unowned self] in
+                SettingsSection(footer: CWCWL("最近 200 条，不含 Wi-Fi 密码和 MFi 私钥。"), [.view(logView)]),
+                SettingsSection([.action(CWCWL("复制日志"), icon: ("doc.on.doc.fill", .systemBlue)) { [unowned self] in
+                    self.copyLog(); self.alert(CWCWL("已复制"), CWCWL("日志已复制到剪贴板。"))
+                }, .action(CWCWL("导出诊断日志"), icon: ("square.and.arrow.up", .systemBlue)) { [unowned self] in
                     LocalDiagnosticLog.export { [weak self] url in
                         guard let self, let url else { return }
                         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
@@ -3934,19 +3934,19 @@ extension ReceiverViewController {
     }
 
     private func experimentSections() -> [SettingsSection] {
-        let automatic = SettingsSection(CWL("仪表自动启动（实验）"), footer: CWL("默认关闭。当前仅支持春风 5/6.2 寸：App 在前台、未运行且不在设置页面时，核对 PXC 投屏探测应答后启动。需先加入仪表 Wi-Fi 并填好本机 CarPlay 网络设置；不是后台唤醒。手动停止后，当前地址不再自动启动，可关闭再开启此开关重试。"), [
-            .control(CWL("检测到春风仪表自动启动"), icon: ("bolt.car.fill", .systemOrange), instrumentAutoStartSwitch)
+        let automatic = SettingsSection(CWCWL("仪表自动启动（实验）"), footer: CWCWL("默认关闭。当前仅支持春风 5/6.2 寸：App 在前台、未运行且不在设置页面时，核对 PXC 投屏探测应答后启动。需先加入仪表 Wi-Fi 并填好本机 CarPlay 网络设置；不是后台唤醒。手动停止后，当前地址不再自动启动，可关闭再开启此开关重试。"), [
+            .control(CWCWL("检测到春风仪表自动启动"), icon: ("bolt.car.fill", .systemOrange), instrumentAutoStartSwitch)
         ])
-        var sections = [automatic, SettingsSection(CWL("实验性功能"), footer: CWL("检查这台 iPhone 是否允许 App 发布本机 iAP2 配件端点（本机 CarPlay 的前提）。CarPlay 运行中不能测试。"), [
-            .action(CWL("测试本机传输能力"), icon: ("checkmark.shield.fill", .systemPink), detail: { [unowned self] in self.statusLabel.text }) { [unowned self] in
+        var sections = [automatic, SettingsSection(CWCWL("实验性功能"), footer: CWCWL("检查这台 iPhone 是否允许 App 发布本机 iAP2 配件端点（本机 CarPlay 的前提）。CarPlay 运行中不能测试。"), [
+            .action(CWCWL("测试本机传输能力"), icon: ("checkmark.shield.fill", .systemPink), detail: { [unowned self] in self.statusLabel.text }) { [unowned self] in
                 self.testSameDeviceTransport()
             }
         ])]
         if UIDevice.current.userInterfaceIdiom == .pad {
-            sections.append(SettingsSection(CWL("iPad 模式"), footer: CWL("接收其他 iPhone 的 CarPlay，或把这台设备的 CarPlay 投送到另一台 iPad。"), [.view(modeControl)]))
+            sections.append(SettingsSection(CWCWL("iPad 模式"), footer: CWCWL("接收其他 iPhone 的 CarPlay，或把这台设备的 CarPlay 投送到另一台 iPad。"), [.view(modeControl)]))
             if modeControl.selectedSegmentIndex == 0 {
-                sections.append(SettingsSection(footer: CWL("用蓝牙通知 iPhone 连接这块接收屏。"), [
-                    .control(CWL("蓝牙引导"), icon: ("dot.radiowaves.right", .systemBlue), bluetoothSetupSwitch)
+                sections.append(SettingsSection(footer: CWCWL("用蓝牙通知 iPhone 连接这块接收屏。"), [
+                    .control(CWCWL("蓝牙引导"), icon: ("dot.radiowaves.right", .systemBlue), bluetoothSetupSwitch)
                 ]))
             }
         }
@@ -3959,29 +3959,29 @@ extension ReceiverViewController {
             String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
         }
         var rows: [SettingsRow] = [
-            .page(CWL("日志"), icon: ("doc.text.fill", .systemGray)) { [unowned self] in self.logPage() }
+            .page(CWCWL("日志"), icon: ("doc.text.fill", .systemGray)) { [unowned self] in self.logPage() }
         ]
         if supportsNinebotVehicle {
-            rows.append(.page(CWL("九号蓝牙日志"), icon: ("antenna.radiowaves.left.and.right", .systemBlue), detail: { [unowned self] in
+            rows.append(.page(CWCWL("九号蓝牙日志"), icon: ("antenna.radiowaves.left.and.right", .systemBlue), detail: { [unowned self] in
                 guard let logs = self.ninebotVehicle?.debugLogs, !logs.isEmpty else { return nil }
                 return "\(logs.count)"
             }) { [unowned self] in self.ninebotVehicleLogPage() })
         }
         rows += [
-            .info(CWL("浏览器页面"), BrowserReceiverPage.version),
-            .info(CWL("设备"), "\(model) · iOS \(UIDevice.current.systemVersion)"),
+            .info(CWCWL("浏览器页面"), BrowserReceiverPage.version),
+            .info(CWCWL("设备"), "\(model) · iOS \(UIDevice.current.systemVersion)"),
         ]
-        return SettingsSection(CWL("诊断信息"), rows)
+        return SettingsSection(CWCWL("诊断信息"), rows)
     }
 
     private func diagnosticsPage() -> SettingsPageController {
-        page(CWL("诊断与实验")) { [unowned self] in
+        page(CWCWL("诊断与实验")) { [unowned self] in
             experimentSections() + [diagnosticsSection()]
         }
     }
 
     fileprivate func aboutPage() -> SettingsPageController {
-        page(CWL("关于")) { [unowned self] in
+        page(CWCWL("关于")) { [unowned self] in
             [
                 SettingsSection([.view(self.aboutIdentityCard())]),
                 SettingsSection(footer: "Copyright © 2026 xmz28", self.aboutLinks())
@@ -4010,12 +4010,12 @@ extension ReceiverViewController {
         name.adjustsFontForContentSizeCategory = true
         name.accessibilityTraits.insert(.header)
         let version = UILabel()
-        version.text = CWL("版本 {1}（{2}）", [String(describing: info["CFBundleShortVersionString"] as? String ?? "-"), String(describing: info["CFBundleVersion"] as? String ?? "-")])
+        version.text = CWCWL("版本 {1}（{2}）", [String(describing: info["CFBundleShortVersionString"] as? String ?? "-"), String(describing: info["CFBundleVersion"] as? String ?? "-")])
         version.font = .preferredFont(forTextStyle: .subheadline)
         version.textColor = .secondaryLabel
         version.adjustsFontForContentSizeCategory = true
         let introduction = UILabel()
-        introduction.text = CWL("在 iPhone 上启动 CarPlay，通过浏览器或兼容的 CarLife 车机查看和操控。")
+        introduction.text = CWCWL("在 iPhone 上启动 CarPlay，通过浏览器或兼容的 CarLife 车机查看和操控。")
         introduction.font = .preferredFont(forTextStyle: .subheadline)
         introduction.textColor = .secondaryLabel
         introduction.adjustsFontForContentSizeCategory = true
@@ -4041,14 +4041,14 @@ extension ReceiverViewController: UIDocumentPickerDelegate {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 512 * 1024,
-              let data = try? Data(contentsOf: url) else { alert(CWL("无法导入"), CWL("请选择不超过 512 KB 的 P12 证书。")); return }
-        let prompt = UIAlertController(title: CWL("证书密码"), message: CWL("密码与证书仅保存在本机 Keychain。"), preferredStyle: .alert)
-        prompt.addTextField { $0.isSecureTextEntry = true; $0.placeholder = CWL("P12 密码，可为空") }
-        prompt.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
-        prompt.addAction(UIAlertAction(title: CWL("导入"), style: .default) { [weak self, weak prompt] _ in
+              let data = try? Data(contentsOf: url) else { alert(CWCWL("无法导入"), CWCWL("请选择不超过 512 KB 的 P12 证书。")); return }
+        let prompt = UIAlertController(title: CWCWL("证书密码"), message: CWCWL("密码与证书仅保存在本机 Keychain。"), preferredStyle: .alert)
+        prompt.addTextField { $0.isSecureTextEntry = true; $0.placeholder = CWCWL("P12 密码，可为空") }
+        prompt.addAction(UIAlertAction(title: CWCWL("取消"), style: .cancel))
+        prompt.addAction(UIAlertAction(title: CWCWL("导入"), style: .default) { [weak self, weak prompt] _ in
             do {
                 try HTTPSConfiguration.importCertificate(data, password: prompt?.textFields?.first?.text ?? "")
-                self?.httpsStatus.text = CWL("证书通过本机域名、有效期和信任校验，重新启动 CarPlay 后生效。")
+                self?.httpsStatus.text = CWCWL("证书通过本机域名、有效期和信任校验，重新启动 CarPlay 后生效。")
                 self?.reloadVisibleSettings()
             } catch { self?.httpsStatus.text = error.localizedDescription }
         })
@@ -4098,7 +4098,7 @@ extension ReceiverViewController: PHPickerViewControllerDelegate {
                 self.importingVehicleIcon = false
                 defer { self.reloadVisibleSettings() }
                 guard let png else {
-                    self.alert(CWL("无法读取图片"), CWL("请选择另一张照片再试。"))
+                    self.alert(CWCWL("无法读取图片"), CWCWL("请选择另一张照片再试。"))
                     return
                 }
                 UserDefaults.standard.set(png, forKey: Self.customVehicleIconKey)
@@ -4125,7 +4125,7 @@ private final class InstrumentQRScannerViewController: UIViewController, DataSca
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = CWL("扫码仪表二维码（实验）")
+        title = CWCWL("扫码仪表二维码（实验）")
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancel))
         scanner.delegate = self
         addChild(scanner)

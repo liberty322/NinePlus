@@ -10,7 +10,7 @@ public enum CarWithinLanguage {
 }
 
 /// Expand numbered arguments in one pass so user content containing {1} stays intact.
-public func CWL(_ key: String, _ arguments: [String] = []) -> String {
+public func CWCWL(_ key: String, _ arguments: [String] = []) -> String {
     let format = Bundle.main.localizedString(forKey: key, value: key, table: nil)
     guard !arguments.isEmpty else { return format }
     let expression = CarWithinLanguage.argumentPattern

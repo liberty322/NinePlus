@@ -140,13 +140,13 @@ final class ZeehoOutput {
             }
             if switched {
                 relayCondition.lock(); relayCondition.broadcast(); relayCondition.unlock()
-                onLog(CWL("BMS 电池卡片已启用，本次极核输出自动改用兼容转码"))
+                onLog(CWCWL("BMS 电池卡片已启用，本次极核输出自动改用兼容转码"))
                 requestKeyframe()
             }
         }
 
         func start() {
-            report(CWL("正在连接极核仪表…"))
+            report(CWCWL("正在连接极核仪表…"))
             DispatchQueue.global(qos: .userInitiated).async { [self] in
                 do {
                     let size = try connection.start()
@@ -188,7 +188,7 @@ final class ZeehoOutput {
                                         return encode(image, size: size, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: true)
                                     }
                                 }
-                                guard let recovered else { throw TailingError.timeout(CWL("等待 H.264 编码画面")) }
+                                guard let recovered else { throw TailingError.timeout(CWCWL("等待 H.264 编码画面")) }
                                 try connection.sendH264(recovered.data)
                                 first = false
                                 reportFrameSent(size: size)
@@ -201,8 +201,8 @@ final class ZeehoOutput {
                     }
                 } catch {
                     if active {
-                        onLog(CWL("极核输出失败：{1}", [String(describing: error.localizedDescription)]))
-                        report(CWL("极核连接失败：{1}", [String(describing: error.localizedDescription)]))
+                        onLog(CWCWL("极核输出失败：{1}", [String(describing: error.localizedDescription)]))
+                        report(CWCWL("极核连接失败：{1}", [String(describing: error.localizedDescription)]))
                     }
                 }
                 connection.close()
@@ -374,7 +374,7 @@ final class ZeehoOutput {
                 decoder = nil
                 lock.withLock { decoded = nil; decodeError = nil }
                 waitingForIDR = true
-                logCodecFailure(CWL("解码"), error)
+                logCodecFailure(CWCWL("解码"), error)
                 requestKeyframe()
             }
         }
@@ -416,7 +416,7 @@ final class ZeehoOutput {
                 encoder = nil
                 lastKeyframe = -.infinity
                 lock.withLock { encoded = nil }
-                logCodecFailure(CWL("编码"), error)
+                logCodecFailure(CWCWL("编码"), error)
                 return nil
             }
         }
@@ -466,7 +466,7 @@ final class ZeehoOutput {
 
         private func logCodecFailure(_ stage: String, _ error: Error) {
             let now = ProcessInfo.processInfo.systemUptime
-            if now - lastCodecFailure > 4 { onLog(CWL("极核{1}恢复：{2}", [String(describing: stage), String(describing: error.localizedDescription)])) }
+            if now - lastCodecFailure > 4 { onLog(CWCWL("极核{1}恢复：{2}", [String(describing: stage), String(describing: error.localizedDescription)])) }
             lastCodecFailure = now
         }
 
@@ -480,7 +480,7 @@ final class ZeehoOutput {
         }
 
         private func fail(_ error: Error) {
-            let message = CWL("极核输出失败：{1}", [String(describing: error.localizedDescription)])
+            let message = CWCWL("极核输出失败：{1}", [String(describing: error.localizedDescription)])
             onLog(message)
             report(message)
             close()

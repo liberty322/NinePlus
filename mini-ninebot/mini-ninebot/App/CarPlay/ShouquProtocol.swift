@@ -72,7 +72,7 @@ enum ShouquProtocol {
               let areas = config["viewAreas"] as? [[String: Any]], let area = areas.first,
               (area["width"] as? NSNumber)?.intValue == width,
               (area["height"] as? NSNumber)?.intValue == height else {
-            throw TailingError.protocolFailure(CWL("首驱视区配置缺失或分辨率与当前 Profile 不符。"))
+            throw TailingError.protocolFailure(CWCWL("首驱视区配置缺失或分辨率与当前 Profile 不符。"))
         }
     }
     static func viewAccepted() -> Data { Data("{\"viewAreaConfig\":{\"state\":0}}".utf8) }
@@ -81,7 +81,7 @@ enum ShouquProtocol {
         if let jpeg {
             guard jpeg.count >= 4, jpeg.count <= maximumJPEGBytes,
                   jpeg.starts(with: [255,216]), jpeg.suffix(2) == Data([255,217]) else {
-                throw TailingError.protocolFailure(CWL("首驱 JPEG 不完整或超过 40 KiB。"))
+                throw TailingError.protocolFailure(CWCWL("首驱 JPEG 不完整或超过 40 KiB。"))
             }
             result.appendLE(UInt32(jpeg.count)); result.append(jpeg)
         } else { result.appendLE(UInt32(0)) }

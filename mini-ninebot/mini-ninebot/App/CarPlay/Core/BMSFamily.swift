@@ -5,7 +5,7 @@ public enum BMSFamily: String, CaseIterable, Codable {
     case ant, yanyang, jikong, lanbao, jbd, luxing, dl, xiaoha
     public enum Category: String, CaseIterable {
         case protectionBoard, meter
-        public var title: String { self == .protectionBoard ? CWL("保护板") : CWL("电量计") }
+        public var title: String { self == .protectionBoard ? CWCWL("保护板") : CWCWL("电量计") }
         public var families: [BMSFamily] {
             switch self {
             case .protectionBoard: [.ant, .jikong, .yanyang, .jbd, .xiaoha]
@@ -21,26 +21,26 @@ public enum BMSFamily: String, CaseIterable, Codable {
     }
     public var title: String {
         switch self {
-        case .ant: return CWL("蚂蚁保护板")
-        case .yanyang: return CWL("彦阳保护板")
-        case .jikong: return CWL("极空保护板")
-        case .lanbao: return CWL("蓝宝电量计")
-        case .luxing: return CWL("陆行电量计")
-        case .dl: return CWL("电岭电量计")
-        case .jbd: return CWL("嘉佰达保护板")
-        case .xiaoha: return CWL("小哈锂电（广播电量）")
+        case .ant: return CWCWL("蚂蚁保护板")
+        case .yanyang: return CWCWL("彦阳保护板")
+        case .jikong: return CWCWL("极空保护板")
+        case .lanbao: return CWCWL("蓝宝电量计")
+        case .luxing: return CWCWL("陆行电量计")
+        case .dl: return CWCWL("电岭电量计")
+        case .jbd: return CWCWL("嘉佰达保护板")
+        case .xiaoha: return CWCWL("小哈锂电（广播电量）")
         }
     }
     public var shortName: String {
         switch self {
-        case .ant: CWL("蚂蚁")
-        case .yanyang: CWL("彦阳")
-        case .jikong: CWL("极空")
-        case .lanbao: CWL("蓝宝")
-        case .luxing: CWL("陆行")
-        case .dl: CWL("电岭")
-        case .jbd: CWL("嘉佰达")
-        case .xiaoha: CWL("小哈")
+        case .ant: CWCWL("蚂蚁")
+        case .yanyang: CWCWL("彦阳")
+        case .jikong: CWCWL("极空")
+        case .lanbao: CWCWL("蓝宝")
+        case .luxing: CWCWL("陆行")
+        case .dl: CWCWL("电岭")
+        case .jbd: CWCWL("嘉佰达")
+        case .xiaoha: CWCWL("小哈")
         }
     }
     public var protocolDescription: String {
@@ -58,14 +58,14 @@ public enum BMSFamily: String, CaseIterable, Codable {
     public var supportsGATT: Bool { self != .xiaoha }
     public var supportDescription: String {
         switch self {
-        case .ant: return CWL("只读实时帧；沿用已验证的 ANT 通道。")
-        case .yanyang: return CWL("B 代与旧 A 基础布局；旧 A 的电流方向和 SOC 未确认，隐藏相关值。")
-        case .jikong: return CWL("JK02 24S / 32S；JK04 仅单体、总压和均衡，不提供电流或 SOC。")
-        case .lanbao: return CWL("FA50 双表及中继信息；没有逐串网格、MOS 或 SOH。匹配码可在本机配置。")
-        case .luxing: return CWL("EM2APP / EM02 只读：自测总压、电流、功率、SOC、最多 30 串、有效温度和中继信息。剩余容量按 SOC × 额定容量计算；不提供保护控制或 SOH。待真机验证。")
-        case .dl: return CWL("电岭电量计（DL-BMS）只读：本地加密握手、总压、电流、功率、电量、容量、最多 32 串、温度及压差；循环信息随设备布局提供。具体电岭型号待真机验证，不提供参数或保护控制。")
-        case .xiaoha: return CWL("仅 HBB…SOCxxx 广播电量；没有已确认的 GATT 直连协议。仅显示电量，不提供总压、电流、容量、温度或单体。后台广播更新受 iOS 限制，超时清空旧值。")
-        case .jbd: return CWL("经典 DD 只读；需要登录的模块可填写自己的密码与真实 MAC，不修改设备密码。")
+        case .ant: return CWCWL("只读实时帧；沿用已验证的 ANT 通道。")
+        case .yanyang: return CWCWL("B 代与旧 A 基础布局；旧 A 的电流方向和 SOC 未确认，隐藏相关值。")
+        case .jikong: return CWCWL("JK02 24S / 32S；JK04 仅单体、总压和均衡，不提供电流或 SOC。")
+        case .lanbao: return CWCWL("FA50 双表及中继信息；没有逐串网格、MOS 或 SOH。匹配码可在本机配置。")
+        case .luxing: return CWCWL("EM2APP / EM02 只读：自测总压、电流、功率、SOC、最多 30 串、有效温度和中继信息。剩余容量按 SOC × 额定容量计算；不提供保护控制或 SOH。待真机验证。")
+        case .dl: return CWCWL("电岭电量计（DL-BMS）只读：本地加密握手、总压、电流、功率、电量、容量、最多 32 串、温度及压差；循环信息随设备布局提供。具体电岭型号待真机验证，不提供参数或保护控制。")
+        case .xiaoha: return CWCWL("仅 HBB…SOCxxx 广播电量；没有已确认的 GATT 直连协议。仅显示电量，不提供总压、电流、容量、温度或单体。后台广播更新受 iOS 限制，超时清空旧值。")
+        case .jbd: return CWCWL("经典 DD 只读；需要登录的模块可填写自己的密码与真实 MAC，不修改设备密码。")
         }
     }
     public struct Channel: Equatable {

@@ -111,7 +111,7 @@ final class ViewAreaPreview: UIView {
     func update(width: Int, height: Int, area: DisplayViewArea.Rect) {
         frameSize = (max(1, width), max(1, height))
         self.area = area
-        accessibilityLabel = CWL("CarPlay 区域 {1}×{2}，输出画面 {3}×{4}",
+        accessibilityLabel = CWCWL("CarPlay 区域 {1}×{2}，输出画面 {3}×{4}",
                                  [String(area.width), String(area.height), String(width), String(height)])
         setNeedsDisplay()
     }

@@ -14,10 +14,10 @@ enum WiFiCredentials {
         return temporaryPasswords[ssid] != nil
     }
 
-    static let temporaryNotice = CWL("当前签名无法访问钥匙串（-34018）。密码仅在本次 App 运行期间保留，App 重新启动后需重新输入。若要长期保存，请使用具有钥匙串访问权限的有效签名重新安装。")
+    static let temporaryNotice = CWCWL("当前签名无法访问钥匙串（-34018）。密码仅在本次 App 运行期间保留，App 重新启动后需重新输入。若要长期保存，请使用具有钥匙串访问权限的有效签名重新安装。")
 
     static func savedMessage(for ssid: String) -> String {
-        isTemporary(for: ssid) ? temporaryNotice : CWL("Wi-Fi 密码已保存到 Keychain")
+        isTemporary(for: ssid) ? temporaryNotice : CWCWL("Wi-Fi 密码已保存到 Keychain")
     }
 
     private static func query(_ ssid: String) -> [String: Any] {
@@ -86,7 +86,7 @@ final class AirPlayCredentials {
     }
     func saveController(_ identifier: String, key: Data) throws {
         if let existing = try controller(identifier) {
-            guard existing.rawRepresentation == key else { throw ProtocolError.malformed(CWL("已配对控制端的密钥发生变化")) }
+            guard existing.rawRepresentation == key else { throw ProtocolError.malformed(CWCWL("已配对控制端的密钥发生变化")) }
             return
         }
         var item = pairingQuery(identifier); item[kSecValueData as String] = key
@@ -102,7 +102,7 @@ final class AirPlayCredentials {
         let status = SecItemCopyMatching(lookup as CFDictionary, &result)
         if status == errSecSuccess, let data = result as? Data {
             let values = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-            guard let key = values?["key"] as? Data, let id = values?["id"] as? String else { throw ProtocolError.malformed(CWL("已存储的 AirPlay 身份无效")) }
+            guard let key = values?["key"] as? Data, let id = values?["id"] as? String else { throw ProtocolError.malformed(CWCWL("已存储的 AirPlay 身份无效")) }
             signingKey = try Curve25519.Signing.PrivateKey(rawRepresentation: key); identifier = id
         } else if status == errSecItemNotFound {
             signingKey = Curve25519.Signing.PrivateKey(); identifier = UUID().uuidString

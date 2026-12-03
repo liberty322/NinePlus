@@ -67,7 +67,7 @@ final class CarLifeOutput {
                 ticks += 1
             }
             timer.resume(); self.timer = timer
-            self.state(CWL("CarLife：正在等待车机连接（端口 {1}）", [String(describing: Self.ports[0])]))
+            self.state(CWCWL("CarLife：正在等待车机连接（端口 {1}）", [String(describing: Self.ports[0])]))
         }
     }
 
@@ -85,11 +85,11 @@ final class CarLifeOutput {
         parameters.allowLocalEndpointReuse = true
         guard let endpointPort = NWEndpoint.Port(rawValue: port),
               let listener = try? NWListener(using: parameters, on: endpointPort) else {
-            log(CWL("CarLife 端口 {1} 无法监听", [String(describing: port)])); return
+            log(CWCWL("CarLife 端口 {1} 无法监听", [String(describing: port)])); return
         }
         listener.stateUpdateHandler = { [weak self] state in
             guard let self, self.generation == run else { return }
-            if case .failed(let error) = state { self.log(CWL("CarLife 端口 {1} 监听失败：{2}", [String(describing: port), String(describing: error.localizedDescription)])) }
+            if case .failed(let error) = state { self.log(CWCWL("CarLife 端口 {1} 监听失败：{2}", [String(describing: port), String(describing: error.localizedDescription)])) }
         }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self, self.generation == run else { connection.cancel(); return }
@@ -102,7 +102,7 @@ final class CarLifeOutput {
     private func accept(_ connection: NWConnection, channel: Int) {
         let peer: String
         if case .hostPort(let host, _) = connection.endpoint { peer = "\(host)".split(separator: "%").first.map(String.init) ?? "\(host)" }
-        else { peer = CWL("车机") }
+        else { peer = CWCWL("车机") }
         if let existing = session, existing.peer != peer {
             // One head unit at a time.
             connection.cancel(); return
@@ -111,7 +111,7 @@ final class CarLifeOutput {
         let link = Link(connection: connection, channel: channel)
         if session == nil || (channel == 1 && session?.ownsChannel(1) == true) {
             // A new control socket always starts a new authenticated lifetime.
-            session?.close(reason: CWL("控制连接被替换"))
+            session?.close(reason: CWCWL("控制连接被替换"))
             parameters = VideoParameterSets(codec: .h264)
             session = makeSession(peer: peer)
         }
@@ -121,7 +121,7 @@ final class CarLifeOutput {
             guard let self, let session, let link else { return }
             switch state {
             case .ready: self.receive(link, session: session)
-            case .failed, .cancelled: self.ended(session, link: link, reason: CWL("连接已断开"))
+            case .failed, .cancelled: self.ended(session, link: link, reason: CWCWL("连接已断开"))
             default: break
             }
         }
@@ -148,10 +148,10 @@ final class CarLifeOutput {
                     guard self.session === session else { return }
                 }
             } catch {
-                session.close(reason: CWL("协议错误：{1}", [String(describing: error.localizedDescription)]))
+                session.close(reason: CWCWL("协议错误：{1}", [String(describing: error.localizedDescription)]))
                 self.ended(session, link: link, reason: nil); return
             }
-            if complete || error != nil { self.ended(session, link: link, reason: CWL("车机关闭了连接")); return }
+            if complete || error != nil { self.ended(session, link: link, reason: CWCWL("车机关闭了连接")); return }
             self.receive(link, session: session)
         }
     }
@@ -159,17 +159,17 @@ final class CarLifeOutput {
     private func ended(_ session: Session, link: Link, reason: String?) {
         link.connection.cancel()
         guard self.session === session, session.owns(link) || !session.active else { return }
-        session.close(reason: reason ?? CWL("会话结束"))
+        session.close(reason: reason ?? CWCWL("会话结束"))
         self.session = nil
         parameters = VideoParameterSets(codec: .h264)
-        if running { state(CWL("CarLife：已断开，正在等待车机重新连接")) }
+        if running { state(CWCWL("CarLife：已断开，正在等待车机重新连接")) }
     }
 
     private func checkSession() {
         guard let session, let failure = session.transportFailure() else { return }
         session.close(reason: failure)
         self.session = nil
-        state(CWL("CarLife：{1}，正在等待车机重新连接", [String(describing: failure)]))
+        state(CWCWL("CarLife：{1}，正在等待车机重新连接", [String(describing: failure)]))
     }
 
     // MARK: Video
@@ -177,7 +177,7 @@ final class CarLifeOutput {
     private func appendOnQueue(_ accessUnit: Data, codec: VideoCodec) {
         guard running else { return }
         guard codec == .h264 else {
-            if !warnedCodec { warnedCodec = true; log(CWL("CarLife 只支持 H.264，当前 CarPlay 输出 {1}，已忽略画面", [String(describing: codec.displayName)])) }
+            if !warnedCodec { warnedCodec = true; log(CWCWL("CarLife 只支持 H.264，当前 CarPlay 输出 {1}，已忽略画面", [String(describing: codec.displayName)])) }
             return
         }
         guard let units = try? AnnexB.units(in: accessUnit) else { return }
@@ -231,7 +231,7 @@ final class CarLifeOutput {
         }
         if failures > 0, !discoveryErrorLogged {
             discoveryErrorLogged = true
-            log(CWL("CarLife 发现包有 {1}/{2} 个发送失败（errno {3}）；广播在 iOS 上可能被限制，仍会逐个地址发送。找不到车机时请填写车机 IP", [String(describing: failures), String(describing: targets.count), String(describing: lastError)]))
+            log(CWCWL("CarLife 发现包有 {1}/{2} 个发送失败（errno {3}）；广播在 iOS 上可能被限制，仍会逐个地址发送。找不到车机时请填写车机 IP", [String(describing: failures), String(describing: targets.count), String(describing: lastError)]))
         }
     }
 
@@ -327,7 +327,7 @@ final class CarLifeOutput {
         generation = UUID(); running = false
         timer?.cancel(); timer = nil
         listeners.forEach { $0.cancel() }; listeners.removeAll()
-        session?.close(reason: CWL("CarPlay 已停止")); session = nil
+        session?.close(reason: CWCWL("CarPlay 已停止")); session = nil
         parameters = VideoParameterSets(codec: .h264); warnedCodec = false
         if discoverySocket >= 0 { close(discoverySocket); discoverySocket = -1 }
         discoveryErrorLogged = false
@@ -624,7 +624,7 @@ private final class Session {
 
     func attach(_ link: Link) {
         channels.updateValue(link, forKey: link.channel)?.connection.cancel()
-        if link.channel == 1 { log?(CWL("车机 {1} 已连接", [String(describing: peer)])) }
+        if link.channel == 1 { log?(CWCWL("车机 {1} 已连接", [String(describing: peer)])) }
     }
     func owns(_ link: Link) -> Bool { channels[link.channel] === link }
     func ownsChannel(_ channel: Int) -> Bool { channels[channel] != nil }
@@ -639,13 +639,13 @@ private final class Session {
             try require(profile == nil, "unexpected_phase")
             let payload = try proto()
             guard let major = payload.number(1), let selected = Profile(major: major) else {
-                log?(CWL("车机协议版本不受支持（{1}）", [String(describing: payload.number(1).map(String.init) ?? CWL("无"))]))
+                log?(CWCWL("车机协议版本不受支持（{1}）", [String(describing: payload.number(1).map(String.init) ?? CWCWL("无"))]))
                 throw CarLifeError.protocolViolation("version_mismatch")
             }
             profile = selected
-            log?(CWL("协议版本 {1}.{2}，{3}", [String(describing: major), String(describing: payload.number(2) ?? 0), String(describing: selected == .legacy ? CWL("3.x 车机") : CWL("4.x 车机"))]))
+            log?(CWCWL("协议版本 {1}.{2}，{3}", [String(describing: major), String(describing: payload.number(2) ?? 0), String(describing: selected == .legacy ? CWCWL("3.x 车机") : CWCWL("4.x 车机"))]))
             send(1, 65538, CarLifeProtoWriter().number(1, 1).number(2, major).data)
-            onState?(CWL("CarLife：车机 {1} 已连接，正在认证", [String(describing: peer)]))
+            onState?(CWCWL("CarLife：车机 {1} 已连接，正在认证", [String(describing: peer)]))
         case 98343, 98307:
             sendDevice()
         case 98376:
@@ -661,7 +661,7 @@ private final class Session {
             send(1, 65611, CarLifeProtoWriter().number(1, 1).data)
         case 98380:
             try require(authAccepted, "unexpected_phase")
-            established(reason: CWL("认证通过"))
+            established(reason: CWCWL("认证通过"))
             let flags: [(String, Int64)] = [("AAC_SUPPORT", 0), ("CONTENT_ENCRYPTION", 0), ("CONNECT_TYPE", 5)]
             var writer = CarLifeProtoWriter().number(1, Int64(flags.count))
             for (key, value) in flags { writer = writer.bytes(2, CarLifeProtoWriter().text(1, key).number(2, value).data) }
@@ -670,7 +670,7 @@ private final class Session {
             let wantsEncryption = try proto().messages(2).contains { $0.text(1) == "CONTENT_ENCRYPTION" && $0.number(2) == 1 }
             if wantsEncryption, !encryptionRequested, !crypto.active {
                 encryptionRequested = true
-                log?(CWL("车机要求内容加密"))
+                log?(CWCWL("车机要求内容加密"))
                 send(1, 65642)
             }
         case 98411:
@@ -682,10 +682,10 @@ private final class Session {
             send(1, 65646)
         case 98415:
             try crypto.activate()
-            log?(CWL("内容加密已启用"))
+            log?(CWCWL("内容加密已启用"))
         case 98311:
             // A receiver that does not challenge establishes the session at video negotiation.
-            if !authenticated, profile == .legacy { established(reason: CWL("车机无需认证")) }
+            if !authenticated, profile == .legacy { established(reason: CWCWL("车机无需认证")) }
             try require(authenticated, "unexpected_phase")
             let payload = try proto()
             guard let rawWidth = payload.number(1), let rawHeight = payload.number(2),
@@ -695,23 +695,23 @@ private final class Session {
             let requestedFPS = Int(payload.number(3) ?? 0)
             fps = requestedFPS > 0 ? min(max(requestedFPS, 1), maxFPS) : maxFPS
             encoderChannel = message.channel
-            log?(CWL("车机屏幕 {1}×{2}，请求 {3} FPS；发送 {4}×{5} @ {6} FPS H.264", [String(describing: rawWidth), String(describing: rawHeight), String(describing: requestedFPS), String(describing: width), String(describing: height), String(describing: fps)]))
+            log?(CWCWL("车机屏幕 {1}×{2}，请求 {3} FPS；发送 {4}×{5} @ {6} FPS H.264", [String(describing: rawWidth), String(describing: rawHeight), String(describing: requestedFPS), String(describing: width), String(describing: height), String(describing: fps)]))
             send(encoderChannel, 65544, CarLifeProtoWriter().number(1, Int64(width)).number(2, Int64(height)).number(3, Int64(fps)).data)
         case 98313:
             try require(authenticated, "unexpected_phase")
             streaming = true; waitingForKeyframe = true
-            onState?(CWL("CarLife：车机已请求画面，正在等待关键帧"))
-            requestKeyframe(CWL("车机请求画面"))
+            onState?(CWCWL("CarLife：车机已请求画面，正在等待关键帧"))
+            requestKeyframe(CWCWL("车机请求画面"))
         case 98314:
             streaming = false
             releaseTouches()
-            onState?(CWL("CarLife：车机暂停了画面"))
+            onState?(CWCWL("CarLife：车机暂停了画面"))
         case 98389:
-            if let code = try? proto().text(1) { log?(CWL("车机状态码 {1}", [String(describing: code.prefix(40))])) }
+            if let code = try? proto().text(1) { log?(CWCWL("车机状态码 {1}", [String(describing: code.prefix(40))])) }
         case 425985, 425998:
             guard authenticated else { break }
             do { try touch(message.payload, raw: message.id == 425998) }
-            catch { log?(CWL("忽略无效触控数据")) }
+            catch { log?(CWCWL("忽略无效触控数据")) }
         case 425992:
             guard authenticated, let code = try? proto().number(1), let control = Self.control(forKey: code) else { break }
             onControl?(control)
@@ -723,7 +723,7 @@ private final class Session {
 
     private func established(reason: String) {
         authenticated = true
-        onState?(CWL("CarLife：已与车机 {1} 建立会话（{2}）", [String(describing: peer), String(describing: reason)]))
+        onState?(CWCWL("CarLife：已与车机 {1} 建立会话（{2}）", [String(describing: peer), String(describing: reason)]))
     }
 
     private func sendDevice() {
@@ -743,8 +743,8 @@ private final class Session {
         } else if !keyframe, videoLink.pendingBytes > skipPendingBytes {
             // Never drop a single dependent frame: skip the rest of this GOP and ask for an IDR.
             waitingForKeyframe = true; skips += 1
-            if skips == 1 || skips % 10 == 0 { log?(CWL("车机网络跟不上，跳到下一个关键帧（第 {1} 次）", [String(describing: skips)])) }
-            requestKeyframe(CWL("网络积压"))
+            if skips == 1 || skips % 10 == 0 { log?(CWCWL("车机网络跟不上，跳到下一个关键帧（第 {1} 次）", [String(describing: skips)])) }
+            requestKeyframe(CWCWL("网络积压"))
             return
         }
         func annexB(_ units: [Data]) -> Data {
@@ -767,7 +767,7 @@ private final class Session {
         }
         guard send(2, 131073, annexB(units)) else { return }
         framesSent += 1
-        if framesSent == 1 { onState?(CWL("CarLife：正在向车机 {1} 发送 CarPlay 画面", [String(describing: peer)])) }
+        if framesSent == 1 { onState?(CWCWL("CarLife：正在向车机 {1} 发送 CarPlay 画面", [String(describing: peer)])) }
     }
 
     func tick() {
@@ -780,12 +780,12 @@ private final class Session {
 
     private func requestKeyframe(_ reason: String?) {
         lastKeyframeRequest = .now()
-        onKeyframeRequest?(reason ?? CWL("定期刷新"))
+        onKeyframeRequest?(reason ?? CWCWL("定期刷新"))
     }
 
     func transportFailure() -> String? {
-        if channels.values.contains(where: \.stalled) { return CWL("车机连接写入超时") }
-        if !authenticated, DispatchTime.now().uptimeNanoseconds - createdAt.uptimeNanoseconds >= 30_000_000_000 { return CWL("车机认证超时") }
+        if channels.values.contains(where: \.stalled) { return CWCWL("车机连接写入超时") }
+        if !authenticated, DispatchTime.now().uptimeNanoseconds - createdAt.uptimeNanoseconds >= 30_000_000_000 { return CWCWL("车机认证超时") }
         return nil
     }
 
@@ -798,7 +798,7 @@ private final class Session {
             lastSent = .now()
             return true
         } catch {
-            log?(CWL("发送失败：{1}", [String(describing: error.localizedDescription)])); return false
+            log?(CWCWL("发送失败：{1}", [String(describing: error.localizedDescription)])); return false
         }
     }
 
@@ -886,7 +886,7 @@ private final class Session {
     func close(reason: String) {
         guard active else { return }
         active = false
-        log?(CWL("会话结束：{1}（已发送 {2} 帧）", [String(describing: reason), String(describing: framesSent)]))
+        log?(CWCWL("会话结束：{1}（已发送 {2} 帧）", [String(describing: reason), String(describing: framesSent)]))
         channels.values.forEach { $0.connection.cancel() }
         channels.removeAll()
         releaseTouches()

@@ -120,7 +120,7 @@ final class CarPlayPictureInPicture: NSObject {
               !isStarting, !isActive, !awaitingSystemStart else { return }
         waitingForReadiness = false
         awaitingSystemStart = true
-        setStartDeadline(after: 4, message: CWL("iOS 未自动开启画中画，请检查系统的自动画中画设置"))
+        setStartDeadline(after: 4, message: CWCWL("iOS 未自动开启画中画，请检查系统的自动画中画设置"))
     }
 
     func returnedToForeground() {
@@ -140,18 +140,18 @@ final class CarPlayPictureInPicture: NSObject {
     func start() -> Bool {
         guard !stopPending else { return false }
         guard let controller = ensureController() else {
-            onLog?(CWL("当前设备不支持系统画中画"))
+            onLog?(CWCWL("当前设备不支持系统画中画"))
             return false
         }
         guard !isActive, !isStarting, !waitingForReadiness, !awaitingSystemStart else {
-            onLog?(CWL("画中画启动被忽略：活动={1}，启动中={2}，等待就绪={3}，等待系统={4}", [String(describing: isActive), String(describing: isStarting), String(describing: waitingForReadiness), String(describing: awaitingSystemStart)]))
+            onLog?(CWCWL("画中画启动被忽略：活动={1}，启动中={2}，等待就绪={3}，等待系统={4}", [String(describing: isActive), String(describing: isStarting), String(describing: waitingForReadiness), String(describing: awaitingSystemStart)]))
             return true
         }
-        onLog?(CWL("请求画中画：图层就绪={1}，系统允许={2}，App={3}", [String(describing: surface.isReadyForPictureInPicture), String(describing: controller.isPictureInPicturePossible), String(describing: UIApplication.shared.applicationState.rawValue)]))
+        onLog?(CWCWL("请求画中画：图层就绪={1}，系统允许={2}，App={3}", [String(describing: surface.isReadyForPictureInPicture), String(describing: controller.isPictureInPicturePossible), String(describing: UIApplication.shared.applicationState.rawValue)]))
         acceptsStarts = true
         prepareAudioSession()
         waitingForReadiness = true
-        setStartDeadline(after: 6, message: CWL("画中画未就绪：系统尚未允许启动或首帧未渲染"))
+        setStartDeadline(after: 6, message: CWCWL("画中画未就绪：系统尚未允许启动或首帧未渲染"))
         sourceMayBeReady()
         return true
     }
@@ -161,7 +161,7 @@ final class CarPlayPictureInPicture: NSObject {
               controller.isPictureInPicturePossible, UIApplication.shared.applicationState == .active else { return }
         waitingForReadiness = false
         isStarting = true
-        setStartDeadline(after: 4, message: CWL("系统画中画 4 秒内没有启动"))
+        setStartDeadline(after: 4, message: CWCWL("系统画中画 4 秒内没有启动"))
         controller.startPictureInPicture()
     }
 
@@ -174,7 +174,7 @@ final class CarPlayPictureInPicture: NSObject {
             }
             try session.setActive(true)
         } catch {
-            onLog?(CWL("画中画音频会话准备失败：{1}", [String(describing: error.localizedDescription)]))
+            onLog?(CWCWL("画中画音频会话准备失败：{1}", [String(describing: error.localizedDescription)]))
         }
         #endif
     }
@@ -214,7 +214,7 @@ final class CarPlayPictureInPicture: NSObject {
     /// Stop PiP. The completion runs after AVKit's didStop (or after a bounded fallback), so the
     /// caller can safely flush/re-parent the sample-buffer layer without racing AVKit.
     func stop(completion: @escaping () -> Void) {
-        onLog?(CWL("停止画中画：活动={1}，启动中={2}，等待就绪={3}，等待系统={4}", [String(describing: isActive), String(describing: isStarting), String(describing: waitingForReadiness), String(describing: awaitingSystemStart)]))
+        onLog?(CWCWL("停止画中画：活动={1}，启动中={2}，等待就绪={3}，等待系统={4}", [String(describing: isActive), String(describing: isStarting), String(describing: waitingForReadiness), String(describing: awaitingSystemStart)]))
         acceptsStarts = false
         autoWanted = false
         // A start may be in flight even though isPictureInPictureActive is still false. Ask AVKit
@@ -275,7 +275,7 @@ extension CarPlayPictureInPicture: AVPictureInPictureControllerDelegate {
         waitingForReadiness = false
         awaitingSystemStart = false
         isStarting = true
-        setStartDeadline(after: 4, message: CWL("系统画中画 4 秒内没有启动"))
+        setStartDeadline(after: 4, message: CWCWL("系统画中画 4 秒内没有启动"))
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
@@ -286,7 +286,7 @@ extension CarPlayPictureInPicture: AVPictureInPictureControllerDelegate {
             pictureInPictureController.stopPictureInPicture()
             return
         }
-        onLog?(CWL("系统画中画已开启"))
+        onLog?(CWCWL("系统画中画已开启"))
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
@@ -299,12 +299,12 @@ extension CarPlayPictureInPicture: AVPictureInPictureControllerDelegate {
         clearStartState()
         needsRebuild = true
         guard acceptsStarts else { return }
-        onLog?(CWL("系统画中画启动失败：{1}", [String(describing: error.localizedDescription)]))
+        onLog?(CWCWL("系统画中画启动失败：{1}", [String(describing: error.localizedDescription)]))
         onFailure?()
     }
 
     func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        onLog?(CWL("系统画中画即将关闭：活动={1}，图层就绪={2}，App={3}，启动中={4}", [String(describing: pictureInPictureController.isPictureInPictureActive), String(describing: surface.isReadyForPictureInPicture), String(describing: UIApplication.shared.applicationState.rawValue), String(describing: isStarting)]))
+        onLog?(CWCWL("系统画中画即将关闭：活动={1}，图层就绪={2}，App={3}，启动中={4}", [String(describing: pictureInPictureController.isPictureInPictureActive), String(describing: surface.isReadyForPictureInPicture), String(describing: UIApplication.shared.applicationState.rawValue), String(describing: isStarting)]))
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
@@ -312,7 +312,7 @@ extension CarPlayPictureInPicture: AVPictureInPictureControllerDelegate {
         let wasOurStop = stopPending
         finishStop()
         guard !wasOurStop else { return }
-        onLog?(CWL("系统画中画已关闭"))
+        onLog?(CWCWL("系统画中画已关闭"))
         onStopped?()
     }
 

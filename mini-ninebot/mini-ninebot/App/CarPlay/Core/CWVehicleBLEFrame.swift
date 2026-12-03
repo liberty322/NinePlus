@@ -6,8 +6,8 @@ public enum CWVehicleBLEFrameError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .malformed: return CWL("蓝牙帧格式或长度不正确")
-        case .payloadTooLarge: return CWL("蓝牙帧数据超过 242 字节")
+        case .malformed: return CWCWL("蓝牙帧格式或长度不正确")
+        case .payloadTooLarge: return CWCWL("蓝牙帧数据超过 242 字节")
         }
     }
 }

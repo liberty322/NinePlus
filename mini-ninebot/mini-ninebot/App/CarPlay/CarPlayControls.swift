@@ -8,16 +8,16 @@ enum CarPlayControl: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .home: CWL("主页")
-        case .back: CWL("返回")
-        case .select: CWL("选择")
-        case .knobPrevious: CWL("上一项")
-        case .knobNext: CWL("下一项")
-        case .previous: CWL("上一曲")
-        case .playPause: CWL("播放/暂停")
-        case .next: CWL("下一曲")
+        case .home: CWCWL("主页")
+        case .back: CWCWL("返回")
+        case .select: CWCWL("选择")
+        case .knobPrevious: CWCWL("上一项")
+        case .knobNext: CWCWL("下一项")
+        case .previous: CWCWL("上一曲")
+        case .playPause: CWCWL("播放/暂停")
+        case .next: CWCWL("下一曲")
         case .siri: "Siri"
-        case .hookSwitch: CWL("接听/挂断")
+        case .hookSwitch: CWCWL("接听/挂断")
         }
     }
 

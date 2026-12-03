@@ -8,7 +8,7 @@ final class ANTBMSController: NSObject {
     var onLog: ((String) -> Void)?
     var aspectRatio: CGFloat = 848 / 480 { didSet { if aspectRatio != oldValue { refreshBMS() } } }
     private var receiving = false
-    var recordingVehicleName: String = CWL("电池记录")
+    var recordingVehicleName: String = CWCWL("电池记录")
     var recordingVehicleID: UUID?
     private let bmsRecordStore = BMSRideRecordStore()
     private let bmsSessionStatus = StatusLabel()
@@ -221,10 +221,10 @@ final class ANTBMSController: NSObject {
             let capacity = reading.available.contains("capacity") ? String(format: "%.2f Ah", reading.capacityAh) : "--"
             let remaining = reading.available.contains("remaining") ? String(format: "%.2f Ah", reading.remainingAh) : "--"
             let states = [0: "无状态", 1: "静止", 2: "充电", 3: "待机", 4: "放电", 5: "异常"]
-            let state = reading.available.contains("state") ? states[reading.stateCode] ?? "未知" : CWL("未提供")
-            let protection = reading.available.contains("protection") ? String(format: "0x%llX", reading.protectionBits) : CWL("未提供")
-            let warnings = reading.available.contains("warnings") ? String(format: "0x%llX", reading.alarmBits) : CWL("未提供")
-            let cells = reading.cells.isEmpty ? CWL("未提供逐串数据") : "电芯槽位 \(reading.cells.count) 串"
+            let state = reading.available.contains("state") ? states[reading.stateCode] ?? "未知" : CWCWL("未提供")
+            let protection = reading.available.contains("protection") ? String(format: "0x%llX", reading.protectionBits) : CWCWL("未提供")
+            let warnings = reading.available.contains("warnings") ? String(format: "0x%llX", reading.alarmBits) : CWCWL("未提供")
+            let cells = reading.cells.isEmpty ? CWCWL("未提供逐串数据") : "电芯槽位 \(reading.cells.count) 串"
             let extra = reading.extraDetails.sorted { $0.key < $1.key }.map { $0.key + "：" + $0.value }.joined(separator: "\n")
             bmsDetails.text = card + "\n剩余 " + remaining + " / 容量 " + capacity +
                 "\n最高温度 " + temperature + " · MOS " + mos + "\n" + cells +
@@ -248,7 +248,7 @@ final class ANTBMSController: NSObject {
     }
     func settingsPage() -> SettingsPageController {
         let root = page("电池与 BMS") { [unowned self] in
-            [SettingsSection(CWL("电池与保护板"), [
+            [SettingsSection(CWCWL("电池与保护板"), [
                 .control("读取并显示 BMS", self.bmsEnabledSwitch),
                 .note(self.bmsStatus),
                 .page("连接设备", icon: ("antenna.radiowaves.left.and.right", .systemBlue), detail: { [unowned self] in
@@ -259,7 +259,7 @@ final class ANTBMSController: NSObject {
                 ? "小哈仅从 HBB 名称广播读取电量，不建立 GATT 连接。后台更新受 iOS 广播限制，超过 5 秒没有有效广播会清空旧值。"
                 : "只显示最近 5 秒内的有效数据，断开后自动清空旧值。总容量为设备报告的额定或配置容量，不代表实测健康容量；陆行剩余容量按 SOC × 额定容量计算。未提供的容量显示 --。", [.view(self.bmsLiveSummary)]),
             SettingsSection("显示与记录", [
-                .page(CWL("板型与支持范围"), icon: ("cpu", .systemBlue), detail: { [unowned self] in
+                .page(CWCWL("板型与支持范围"), icon: ("cpu", .systemBlue), detail: { [unowned self] in
                     self.bmsClient.selectedFamily.title
                 }) { [unowned self] in self.bmsFamilyPage() },
                 .page("卡片显示", icon: ("rectangle.topthird.inset.filled", .systemBlue), detail: { [unowned self] in
@@ -299,7 +299,7 @@ final class ANTBMSController: NSObject {
                 return sections
             }
             if self.bmsClient.isConfirmingSelection {
-                sections.append(SettingsSection([.page(CWL("继续核对并保存电池")) { [unowned self] in self.bmsSetupPage() }]))
+                sections.append(SettingsSection([.page(CWCWL("继续核对并保存电池")) { [unowned self] in self.bmsSetupPage() }]))
             }
             sections.append(SettingsSection(footer: "选择后先核对板型与实时读数，确认后记住并自动重连。连接不上时，先断开其他 BMS App。", [
                 .action("扫描附近 BMS", icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [unowned self] in self.bmsClient.scan() },
@@ -312,7 +312,7 @@ final class ANTBMSController: NSObject {
                 var row = SettingsRow.action(device.name, detail: { "\(device.rssi) dBm" }) { [unowned self] in
                     self.chooseBMSFamily(for: device.id)
                 }
-                row.subtitle = { device.family?.title ?? CWL("通用蓝牙串口 · 请选择实际板型") }
+                row.subtitle = { device.family?.title ?? CWCWL("通用蓝牙串口 · 请选择实际板型") }
                 row.checked = { [weak self] in self?.bmsClient.savedID == device.id }
                 return row
             }
@@ -323,16 +323,16 @@ final class ANTBMSController: NSObject {
     }
 
     private func bmsFamilyPage() -> SettingsPageController {
-        page(CWL("板型与支持范围")) { [unowned self] in
+        page(CWCWL("板型与支持范围")) { [unowned self] in
             var sections = [SettingsSection("当前设备", footer: self.bmsClient.selectedFamily.supportDescription, [
                 .info("设备", self.bmsClient.selectedName),
-                .info(CWL("协议型号"), self.bmsClient.freshReading?.extraDetails["协议"] ?? self.bmsClient.selectedFamily.protocolDescription),
+                .info(CWCWL("协议型号"), self.bmsClient.freshReading?.extraDetails["协议"] ?? self.bmsClient.selectedFamily.protocolDescription),
                 .note(self.bmsStatus)
             ])]
             if self.bmsClient.selectedID != nil {
                 if [.jbd, .lanbao].contains(self.bmsClient.selectedFamily) {
                     sections.append(SettingsSection(footer: "只使用你已有的模块密码或匹配码，保存在本机 Keychain，不进入日志或导出。", [
-                        .action(CWL("设置模块登录信息"), icon: ("key", .systemBlue)) { [unowned self] in self.configureBMSAccess() }
+                        .action(CWCWL("设置模块登录信息"), icon: ("key", .systemBlue)) { [unowned self] in self.configureBMSAccess() }
                     ]))
                 }
                 for category in BMSFamily.Category.allCases {
@@ -365,7 +365,7 @@ final class ANTBMSController: NSObject {
                 let rows = category.families.map { family -> SettingsRow in
                     var row = SettingsRow.action(family.title) { [unowned self] in
                         guard self.bmsClient.select(id, family: family, requiresConfirmation: true) else {
-                            self.alert(CWL("设备列表已更新"), CWL("请重新扫描并选择设备。")); return
+                            self.alert(CWCWL("设备列表已更新"), CWCWL("请重新扫描并选择设备。")); return
                         }
                         guard let navigation = self.rootPage?.navigationController else { return }
                         // Replace the type chooser, so setup confirmation/cancellation returns to the device list.
@@ -383,13 +383,13 @@ final class ANTBMSController: NSObject {
 
     private func configureBMSAccess() {
         let jbd = bmsClient.selectedFamily == .jbd
-        let prompt = UIAlertController(title: jbd ? CWL("JBD 模块登录") : CWL("蓝宝匹配码"),
+        let prompt = UIAlertController(title: jbd ? CWCWL("JBD 模块登录") : CWCWL("蓝宝匹配码"),
             message: jbd ? "先尝试普通读取；需登录时使用你已有的六位密码。真实 MAC 仅旧挑战模块需要，可留空。留空密码可清除本机凭据。" :
                 "填写已有的六位数字或十二位十六进制匹配码。留空使用协议默认匹配码；不会修改电量计。", preferredStyle: .alert)
-        prompt.addTextField { $0.placeholder = jbd ? CWL("已有的六位密码") : CWL("已有匹配码"); $0.isSecureTextEntry = true; $0.autocapitalizationType = .none }
-        if jbd { prompt.addTextField { $0.placeholder = CWL("真实 MAC（可留空）"); $0.autocapitalizationType = .allCharacters } }
+        prompt.addTextField { $0.placeholder = jbd ? CWCWL("已有的六位密码") : CWCWL("已有匹配码"); $0.isSecureTextEntry = true; $0.autocapitalizationType = .none }
+        if jbd { prompt.addTextField { $0.placeholder = CWCWL("真实 MAC（可留空）"); $0.autocapitalizationType = .allCharacters } }
         prompt.addAction(UIAlertAction(title: "取消", style: .cancel))
-        prompt.addAction(UIAlertAction(title: CWL("保存并重连"), style: .default) { [weak self, weak prompt] _ in
+        prompt.addAction(UIAlertAction(title: CWCWL("保存并重连"), style: .default) { [weak self, weak prompt] _ in
             do {
                 try self?.bmsClient.saveAccess(password: prompt?.textFields?.first?.text ?? "", mac: jbd ? prompt?.textFields?.last?.text ?? "" : "")
                 self?.reloadVisibleSettings()
@@ -400,25 +400,25 @@ final class ANTBMSController: NSObject {
     }
 
     private func bmsSetupPage() -> SettingsPageController {
-        let controller = page(CWL("核对并保存电池")) { [unowned self] in
+        let controller = page(CWCWL("核对并保存电池")) { [unowned self] in
             var rows: [SettingsRow] = [.note(self.bmsStatus), .view(self.bmsLiveSummary),
-                .page(CWL("调整板型")) { [unowned self] in self.bmsFamilyPage() }]
+                .page(CWCWL("调整板型")) { [unowned self] in self.bmsFamilyPage() }]
             if [.jbd, .lanbao].contains(self.bmsClient.selectedFamily) {
-                rows.append(.action(CWL("模块登录信息"), icon: ("key", .systemBlue)) { [unowned self] in self.configureBMSAccess() })
+                rows.append(.action(CWCWL("模块登录信息"), icon: ("key", .systemBlue)) { [unowned self] in self.configureBMSAccess() })
             }
             if self.bmsClient.freshReading != nil {
-                rows.append(.action(CWL("读数正确，保存此设备"), icon: ("checkmark.circle", .systemGreen)) { [unowned self] in
+                rows.append(.action(CWCWL("读数正确，保存此设备"), icon: ("checkmark.circle", .systemGreen)) { [unowned self] in
                     guard self.bmsClient.confirmSelection() else { return }
                     if self.receiving { self.beginBMSSessionIfNeeded() }
                     self.rootPage?.navigationController?.popViewController(animated: true)
                 })
             }
-            rows.append(.action(CWL("取消添加"), destructive: true) { [unowned self] in
+            rows.append(.action(CWCWL("取消添加"), destructive: true) { [unowned self] in
                 self.bmsClient.cancelSelection()
                 if self.receiving { self.beginBMSSessionIfNeeded() }
                 self.rootPage?.navigationController?.popViewController(animated: true)
             })
-            return [SettingsSection(CWL("核对首批实时读数"), footer: "确认总压、电量等与实际电池一致。只有收到有效实时数据才能保存；核对中的数据不写入记录。", rows)]
+            return [SettingsSection(CWCWL("核对首批实时读数"), footer: "确认总压、电量等与实际电池一致。只有收到有效实时数据才能保存；核对中的数据不写入记录。", rows)]
         }
         controller.onLeave = { [weak self, weak controller] in
             guard let self, let controller, self.bmsClient.isConfirmingSelection else { return }
@@ -497,14 +497,14 @@ final class ANTBMSController: NSObject {
             text.heightAnchor.constraint(equalToConstant: 360).isActive = true
             return page(title) { [weak self] in
                 [SettingsSection(footer: footer, [.view(text)]), SettingsSection([
-                    .action(CWL("复制内容"), icon: ("doc.on.doc", .systemBlue)) { UIPasteboard.general.string = text.text },
+                    .action(CWCWL("复制内容"), icon: ("doc.on.doc", .systemBlue)) { UIPasteboard.general.string = text.text },
                     .action("分享 \(format) 文件", icon: ("square.and.arrow.up", .systemBlue)) {
                         self?.shareReport(snapshot, name: name)
                     }
                 ])]
             }
         } catch {
-            return page(title) { [SettingsSection([.info(CWL("报告生成失败"), error.localizedDescription)])] }
+            return page(title) { [SettingsSection([.info(CWCWL("报告生成失败"), error.localizedDescription)])] }
         }
     }
 
@@ -520,7 +520,7 @@ final class ANTBMSController: NSObject {
             sheet.popoverPresentationController?.sourceView = presenter.view
             sheet.popoverPresentationController?.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
             presenter.present(sheet, animated: true)
-        } catch { alert(CWL("无法导出"), error.localizedDescription) }
+        } catch { alert(CWCWL("无法导出"), error.localizedDescription) }
     }
 
     private func beginBMSSessionIfNeeded() {
@@ -534,7 +534,7 @@ final class ANTBMSController: NSObject {
         bmsSessionStartedAt = Date(); bmsSessionVehicle = recordingVehicleName
         bmsSessionVehicleID = recordingVehicleID; bmsSessionDevice = bmsClient.selectedID
         bmsSessionDeviceName = bmsSessionDevice == nil ? nil : bmsClient.selectedName
-        bmsSessionStatus.text = CWL("等待新的 BMS 实时数据")
+        bmsSessionStatus.text = CWCWL("等待新的 BMS 实时数据")
     }
 
     private func finishBMSSession() {
@@ -580,7 +580,7 @@ final class ANTBMSController: NSObject {
     }
 
     private func bmsRecordSubtitle(_ record: BMSRideRecord, active: Bool) -> String {
-        let state = active ? CWL("记录中") : record.completed ? CWL("已结束") : CWL("已保存片段")
+        let state = active ? CWCWL("记录中") : record.completed ? CWCWL("已结束") : CWCWL("已保存片段")
         let statistics = record.statistics
         let charge = statistics.firstCharge.flatMap { first in statistics.lastCharge.map { " · \(first)% → \($0)%" } } ?? ""
         let voltage = statistics.minimumVoltage.flatMap { low in statistics.maximumVoltage.map {
@@ -607,9 +607,9 @@ final class ANTBMSController: NSObject {
         let charge = statistics.firstCharge.flatMap { first in statistics.lastCharge.map { "\(first)% → \($0)%" } } ?? "--"
         let voltage = statistics.minimumVoltage.flatMap { low in statistics.maximumVoltage.map {
             String(format: "%.2f–%.2f V", low, $0)
-        } } ?? CWL("未提供")
-        let current = statistics.peakAbsoluteCurrent.map { String(format: "%.1f A", $0) } ?? CWL("未提供")
-        let power = statistics.peakAbsolutePower.map { "\($0) W" } ?? CWL("未提供")
+        } } ?? CWCWL("未提供")
+        let current = statistics.peakAbsoluteCurrent.map { String(format: "%.1f A", $0) } ?? CWCWL("未提供")
+        let power = statistics.peakAbsolutePower.map { "\($0) W" } ?? CWCWL("未提供")
         let temperature = statistics.maximumTemperature.map { String(format: "%.0f°C", $0) } ?? "--"
         let delta = statistics.maximumCellDelta.map { String(format: "%.0f mV", $0 * 1000) } ?? "--"
         return bmsCoverageText(statistics) + "\n" + String(format: "有效采样 %.0f 秒 · %d 帧", statistics.sampledSeconds, statistics.sampleCount) +
@@ -632,35 +632,35 @@ final class ANTBMSController: NSObject {
             self.bmsRecordFilter.completion = BMSRecordFilter.Completion(rawValue: completion.selectedSegmentIndex) ?? .all
             self.reloadVisibleSettings()
         }, for: .valueChanged)
-        return page(CWL("BMS 统计与记录")) { [unowned self] in
-            var sections = [SettingsSection(self.bmsSessionStartedAt == nil ? CWL("本次统计") : CWL("正在记录"), footer:
+        return page(CWCWL("BMS 统计与记录")) { [unowned self] in
+            var sections = [SettingsSection(self.bmsSessionStartedAt == nil ? CWCWL("本次统计") : CWCWL("正在记录"), footer:
                 "有效采样时长不计入断线间隔；峰值取绝对值。记录电池读数，不计算里程或预计续航。", [.note(self.bmsSessionStatus), .view(self.bmsTrend)])]
             var controls: [SettingsRow] = []
             if self.bmsSessionStartedAt != nil {
-                controls.append(.action(CWL("结束并保存本次记录"), icon: ("stop.circle", .systemBlue)) { [unowned self] in
+                controls.append(.action(CWCWL("结束并保存本次记录"), icon: ("stop.circle", .systemBlue)) { [unowned self] in
                     self.finishBMSSession(); self.reloadVisibleSettings()
                 })
             } else {
-                controls.append(.action(CWL("开始新记录"), icon: ("record.circle", .systemBlue)) { [unowned self] in
-                    guard self.bmsEnabledSwitch.isOn else { self.alert(CWL("先开启 BMS"), "在电池与 BMS 页面开启读取并连接自己的设备。"); return }
+                controls.append(.action(CWCWL("开始新记录"), icon: ("record.circle", .systemBlue)) { [unowned self] in
+                    guard self.bmsEnabledSwitch.isOn else { self.alert(CWCWL("先开启 BMS"), "在电池与 BMS 页面开启读取并连接自己的设备。"); return }
                     self.beginBMSSessionIfNeeded(); self.reloadVisibleSettings()
                 })
             }
-            controls.append(.page(CWL("预览并导出本次统计"), icon: ("square.and.arrow.up", .systemBlue)) { [unowned self] in
-                self.reportPreviewPage(title: CWL("BMS 统计预览"), name: "CarWithin-bms-statistics.json", data: {
+            controls.append(.page(CWCWL("预览并导出本次统计"), icon: ("square.and.arrow.up", .systemBlue)) { [unowned self] in
+                self.reportPreviewPage(title: CWCWL("BMS 统计预览"), name: "CarWithin-bms-statistics.json", data: {
                     let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                     return try encoder.encode(self.bmsSession)
                 })
             })
             if !self.bmsSession.points.isEmpty { controls.append(self.bmsCSVRow { [unowned self] in self.bmsSession }) }
             sections.append(SettingsSection(controls))
-            sections.append(SettingsSection(CWL("筛选历史"), [
-                .page("车辆", detail: { [unowned self] in self.bmsRecordFilter.vehicleName ?? CWL("全部车辆") }) { [unowned self] in self.bmsRecordVehiclePage() },
-                .page(CWL("电池设备"), detail: { [unowned self] in
-                    guard let id = self.bmsRecordFilter.bmsID else { return CWL("全部设备") }
-                    return self.bmsHistoryRecords().first { $0.bmsID == id }?.bmsName ?? CWL("已保存设备")
+            sections.append(SettingsSection(CWCWL("筛选历史"), [
+                .page("车辆", detail: { [unowned self] in self.bmsRecordFilter.vehicleName ?? CWCWL("全部车辆") }) { [unowned self] in self.bmsRecordVehiclePage() },
+                .page(CWCWL("电池设备"), detail: { [unowned self] in
+                    guard let id = self.bmsRecordFilter.bmsID else { return CWCWL("全部设备") }
+                    return self.bmsHistoryRecords().first { $0.bmsID == id }?.bmsName ?? CWCWL("已保存设备")
                 }) { [unowned self] in self.bmsRecordDevicePage() },
-                .control(CWL("时间"), period), .control(CWL("状态"), completion)
+                .control(CWCWL("时间"), period), .control(CWCWL("状态"), completion)
             ]))
             let all = self.bmsHistoryRecords()
             let activeID = self.bmsSessionStartedAt == nil ? nil : self.bmsSessionRecordID
@@ -673,7 +673,7 @@ final class ANTBMSController: NSObject {
                 row.subtitle = { [unowned self] in self.bmsRecordSubtitle(record, active: active) }
                 if !active {
                     row.onDelete = { [unowned self] in
-                        do { try bmsRecordStore.remove(record.id) } catch { self.alert(CWL("删除失败"), error.localizedDescription) }
+                        do { try bmsRecordStore.remove(record.id) } catch { self.alert(CWCWL("删除失败"), error.localizedDescription) }
                     }
                 }
                 return row
@@ -696,7 +696,7 @@ final class ANTBMSController: NSObject {
             for choice in choices where !unique.contains(where: { $0.id != nil ? $0.id == choice.id : $0.id == choice.id && $0.name == choice.name }) {
                 unique.append(choice)
             }
-            var all = SettingsRow.action(CWL("全部车辆")) { [unowned self] in
+            var all = SettingsRow.action(CWCWL("全部车辆")) { [unowned self] in
                 self.bmsRecordFilter.vehicleID = nil; self.bmsRecordFilter.vehicleName = nil
                 self.rootPage?.navigationController?.popViewController(animated: true)
             }
@@ -719,7 +719,7 @@ final class ANTBMSController: NSObject {
     private func bmsRecordDevicePage() -> SettingsPageController {
         page("按电池设备筛选") { [unowned self] in
             var seen = Set<UUID>()
-            var all = SettingsRow.action(CWL("全部设备")) { [unowned self] in
+            var all = SettingsRow.action(CWCWL("全部设备")) { [unowned self] in
                 self.bmsRecordFilter.bmsID = nil
                 self.rootPage?.navigationController?.popViewController(animated: true)
             }
@@ -738,8 +738,8 @@ final class ANTBMSController: NSObject {
     }
 
     private func bmsCSVRow(_ statistics: @escaping () -> ANTBMSSessionStatistics) -> SettingsRow {
-        .page(CWL("预览并导出电压 CSV"), icon: ("tablecells", .systemGreen)) { [unowned self] in
-            self.reportPreviewPage(title: CWL("电压 CSV 预览"), name: "CarWithin-bms-voltage-\(UUID().uuidString).csv",
+        .page(CWCWL("预览并导出电压 CSV"), icon: ("tablecells", .systemGreen)) { [unowned self] in
+            self.reportPreviewPage(title: CWCWL("电压 CSV 预览"), name: "CarWithin-bms-voltage-\(UUID().uuidString).csv",
                 format: "CSV", footer: "仅导出曲线保留的最近 120 个区间，含最低、最高与最新电压，并非全程逐帧数据。旧版缺少的极值留空；时间单位为秒，电压单位为伏。") {
                     Data(statistics().voltageCSV.utf8)
                 }
@@ -758,8 +758,8 @@ final class ANTBMSController: NSObject {
             let date = DateFormatter.localizedString(from: current.startedAt, dateStyle: .medium, timeStyle: .short)
             return [SettingsSection("电池记录 · \(date)", footer: active ? "正在记录，读数与曲线持续更新。" : current.completed ? "已结束并保存。" : "这是最近保存的片段，可能尚未正常结束。", [.note(summary), .view(trend)]),
              SettingsSection([
-                .page(CWL("预览并导出完整统计 JSON"), icon: ("square.and.arrow.up", .systemBlue)) { [unowned self] in
-                    self.reportPreviewPage(title: CWL("记录预览"), name: "CarWithin-bms-\(record.id.uuidString).json", data: {
+                .page(CWCWL("预览并导出完整统计 JSON"), icon: ("square.and.arrow.up", .systemBlue)) { [unowned self] in
+                    self.reportPreviewPage(title: CWCWL("记录预览"), name: "CarWithin-bms-\(record.id.uuidString).json", data: {
                         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
                         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                         return try encoder.encode(self.resolvedBMSRecord(record))

@@ -22,7 +22,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var status = CWL("请扫描并选择车辆。")
+    @Published private(set) var status = CWCWL("请扫描并选择车辆。")
     @Published private(set) var devices: [Device] = []
     @Published private(set) var isScanning = false
     @Published private(set) var garage: CWNinebotVehicleSelection
@@ -114,7 +114,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             .flatMap { try? JSONDecoder().decode(CWNinebotVehicleSelection.self, from: $0) }
             ?? CWNinebotVehicleSelection()
         super.init()
-        if garage.selected != nil { status = CWL("启动投屏时将自动连接车辆。") }
+        if garage.selected != nil { status = CWCWL("启动投屏时将自动连接车辆。") }
     }
 
     private func prepareCentral() {
@@ -144,10 +144,10 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             staleKeyVehicleID = nil
             staleKeyVehicleName = nil
             logBLE("已清除未完成配对的残留密钥：\(name)")
-            transition(.idle, CWL("已清除本机残留密钥，请重新扫描并点选车辆以按 P 键配对。"))
+            transition(.idle, CWCWL("已清除本机残留密钥，请重新扫描并点选车辆以按 P 键配对。"))
         } catch {
             logBLE("清除残留密钥失败：\(error.localizedDescription)")
-            transition(.failed, CWL("删除配对记录失败（{1}）。", [error.localizedDescription]))
+            transition(.failed, CWCWL("删除配对记录失败（{1}）。", [error.localizedDescription]))
         }
     }
 
@@ -168,21 +168,21 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         // Some supported vehicles omit the UART service from their advertisement.
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
         isScanning = true
-        transition(.scanning, CWL("正在扫描九号车辆…"))
+        transition(.scanning, CWCWL("正在扫描九号车辆…"))
     }
 
     func stopScan() {
         scanRequested = false
         if central?.isScanning == true { central.stopScan() }
         isScanning = false
-        if phase == .scanning { transition(.idle, CWL("扫描已停止。")) }
+        if phase == .scanning { transition(.idle, CWCWL("扫描已停止。")) }
     }
 
     func connectForPairing(_ device: Device) {
         guard canScan else { return }
         guard central?.state == .poweredOn, let evidence = scanDetails[device.id], evidence.isEligible,
               let advertisement = evidence.advertisement, let found = peripherals[device.id] else {
-            transition(.failed, CWL("尚未收到可连接的车辆广播，请重新扫描。"))
+            transition(.failed, CWCWL("尚未收到可连接的车辆广播，请重新扫描。"))
             return
         }
         let vehicle = CWNinebotVehicle(id: device.id, name: evidence.localName,
@@ -225,12 +225,12 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             central.stopScan()
             central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
             isScanning = true
-            transition(.scanning, CWL("正在查找已保存车辆 {1}…", [vehicle.name]))
+            transition(.scanning, CWCWL("正在查找已保存车辆 {1}…", [vehicle.name]))
             armDeadline(seconds: 15) { connection in
                 connection.rePairScanTargetID = nil
                 if connection.central?.isScanning == true { connection.central.stopScan() }
                 connection.isScanning = false
-                connection.fail(CWL("未扫描到已保存车辆，请确认车辆已通电且未被其他 App 占用蓝牙。"), retryable: false)
+                connection.fail(CWCWL("未扫描到已保存车辆，请确认车辆已通电且未被其他 App 占用蓝牙。"), retryable: false)
             }
         }
     }
@@ -249,18 +249,18 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             readyForButtonPress = false
             pairingAckWaitRetries = 0
             pairingDeadline = DispatchTime.now().uptimeNanoseconds + 60_000_000_000
-            transition(.pairing, CWL("正在等待车机进入配对状态（约 5–8 秒），请先不要按 P 键…"))
+            transition(.pairing, CWCWL("正在等待车机进入配对状态（约 5–8 秒），请先不要按 P 键…"))
             try send(command: 0x5c, destination: 0x04, payload: key)
             schedulePairingRetry()
         } catch {
-            fail(CWL("无法开始配对：{1}", [error.localizedDescription]), retryable: false)
+            fail(CWCWL("无法开始配对：{1}", [error.localizedDescription]), retryable: false)
         }
     }
 
     func selectVehicle(_ id: UUID?) {
         guard canChooseVehicle else { return }
         updateGarage { $0.select(id) }
-        transition(.idle, garage.selected == nil ? CWL("已关闭自动连接。") : CWL("启动投屏时将自动连接车辆。"))
+        transition(.idle, garage.selected == nil ? CWCWL("已关闭自动连接。") : CWCWL("启动投屏时将自动连接车辆。"))
     }
 
     func forgetVehicle(_ id: UUID) {
@@ -268,9 +268,9 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         do {
             try keyStore.remove(for: id)
             updateGarage { $0.remove(id) }
-            transition(.idle, CWL("已删除本机配对记录。"))
+            transition(.idle, CWCWL("已删除本机配对记录。"))
         } catch {
-            transition(.failed, CWL("删除配对记录失败（{1}）。", [error.localizedDescription]))
+            transition(.failed, CWCWL("删除配对记录失败（{1}）。", [error.localizedDescription]))
         }
     }
 
@@ -290,7 +290,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         reconnectTask?.cancel()
         reconnectTask = nil
         if disconnecting { finishAttempt() }
-        else { finishDisconnect(message: CWL("已结束车辆配对连接。")) }
+        else { finishDisconnect(message: CWCWL("已结束车辆配对连接。")) }
     }
 
     func startProjection() {
@@ -325,21 +325,21 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         }
         guard let peripheral, peripheral.state == .connected, authenticated,
               phase == .starting || phase == .active else {
-            finishDisconnect(message: CWL("车辆导航连接已停止。"))
+            finishDisconnect(message: CWCWL("车辆导航连接已停止。"))
             return
         }
         // Complete a partially submitted frame before sending STOP on the byte stream.
         retainOnlyPartialWrite()
-        transition(.stopping, CWL("正在通知仪表停止导航…"))
+        transition(.stopping, CWCWL("正在通知仪表停止导航…"))
         endingAfterStopWrite = true
         stopWriteSubmitted = false
         armDeadline(seconds: 2) { connection in
             connection.finishDisconnect(message: connection.stopWriteSubmitted
-                ? CWL("停止指令已发送，会话已断开。") : CWL("会话已断开；停止指令未完整发送。"))
+                ? CWCWL("停止指令已发送，会话已断开。") : CWCWL("会话已断开；停止指令未完整发送。"))
         }
         do {
             try send(command: 0x71, destination: 0x23, payload: Data([0]))
-        } catch { finishDisconnect(message: CWL("已断开；停止指令未能发送。")) }
+        } catch { finishDisconnect(message: CWCWL("已断开；停止指令未能发送。")) }
     }
 
     private func transition(_ next: Phase, _ message: String) {
@@ -363,17 +363,17 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         item.delegate = self
         nameBytes = Data(selection.name.utf8.suffix(16))
         logBLE("发起连接 \(selection.name) · purpose=\(purpose == .pairing ? "pairing" : "projection") · v\(selection.protocolVersion) · advSNLen=\(selection.serialLength.map(String.init) ?? "nil") · state=\(item.state.rawValue)")
-        transition(.connecting, CWL("正在连接 {1}…", [selection.name]))
+        transition(.connecting, CWCWL("正在连接 {1}…", [selection.name]))
         if item.state == .disconnecting {
             disconnecting = true
             reconnectAfterDisconnect = true
-            transition(.reconnecting, CWL("等待上一条蓝牙连接完全断开后再恢复会话。"))
+            transition(.reconnecting, CWCWL("等待上一条蓝牙连接完全断开后再恢复会话。"))
             scheduleDisconnectFallback()
         } else {
             // A system-connected peripheral may belong only to another app.
             // Claim it through this central before using its GATT services.
             central.connect(item)
-            armDeadline(seconds: 15) { $0.fail(CWL("蓝牙连接超时。"), retryable: true) }
+            armDeadline(seconds: 15) { $0.fail(CWCWL("蓝牙连接超时。"), retryable: true) }
         }
     }
 
@@ -381,9 +381,9 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         guard isCurrent(item), !disconnecting, wantsSession else { return }
         deadlineTask?.cancel()
         logBLE("蓝牙已连接，开始发现服务 6E400001")
-        transition(.discovering, CWL("正在查找指令服务和通知通道…"))
+        transition(.discovering, CWCWL("正在查找指令服务和通知通道…"))
         item.discoverServices([Self.service])
-        armDeadline(seconds: 12) { $0.fail(CWL("蓝牙服务发现或通知启用超时。"), retryable: true) }
+        armDeadline(seconds: 12) { $0.fail(CWCWL("蓝牙服务发现或通知启用超时。"), retryable: true) }
     }
 
     private func beginPrecommunication() {
@@ -405,10 +405,10 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             candidateKeys = autoPairOnPrecomm ? [] : authenticationAttempts.remaining(from: record.authenticationCandidates)
             logBLE("开始 0x5B PRE_COMM：nameLen=\(nameBytes.count) · confirmed=\(record.confirmedKey?.count ?? 0)B · pending=\(record.pendingKey?.count ?? 0)B(ack=\(record.pendingWriteAcknowledged)) · candidates=\(candidateKeys.count) · autoPair=\(autoPairOnPrecomm)")
             retries = 0
-            transition(.preparing, CWL("正在读取车辆认证参数…"))
+            transition(.preparing, CWCWL("正在读取车辆认证参数…"))
             try send(command: 0x5b, destination: 0x04)
             scheduleHandshakeRetry(for: .preparing)
-        } catch { fail(CWL("读取认证参数失败：{1}", [error.localizedDescription]), retryable: false) }
+        } catch { fail(CWCWL("读取认证参数失败：{1}", [error.localizedDescription]), retryable: false) }
     }
 
     private func beginAuthentication(with key: Data) {
@@ -419,19 +419,19 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             currentKey = key
             try crypto.setKey(key, authParameter)
             logBLE("开始 0x5D AUTH：keyLen=\(key.count)B · snLen=\(serialNumber.count)B")
-            transition(.authenticating, CWL("正在用本机保存的密钥认证…"))
+            transition(.authenticating, CWCWL("正在用本机保存的密钥认证…"))
             try send(command: 0x5d, destination: 0x04, payload: serialNumber)
             scheduleHandshakeRetry(for: .authenticating)
-        } catch { fail(CWL("认证指令发送失败：{1}", [error.localizedDescription]), retryable: false) }
+        } catch { fail(CWCWL("认证指令发送失败：{1}", [error.localizedDescription]), retryable: false) }
     }
 
     private func requestNavigation() {
         do {
             retries = 0
-            transition(.starting, CWL("认证成功，正在等待仪表确认开启导航…"))
+            transition(.starting, CWCWL("认证成功，正在等待仪表确认开启导航…"))
             try send(command: 0x71, destination: 0x23, payload: Data([1]))
             scheduleHandshakeRetry(for: .starting)
-        } catch { fail(CWL("开启导航失败：{1}", [error.localizedDescription]), retryable: true) }
+        } catch { fail(CWCWL("开启导航失败：{1}", [error.localizedDescription]), retryable: true) }
     }
 
     private func handle(_ frame: CWVehicleBLEFrame) {
@@ -447,13 +447,13 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                 // An asynchronous inquiry, never a start ACK and never a timer.
                 do {
                     try send(command: 0x71, destination: 0x23, index: 0x30, payload: Data([1]))
-                } catch { fail(CWL("回复仪表导航状态失败。"), retryable: true) }
+                } catch { fail(CWCWL("回复仪表导航状态失败。"), retryable: true) }
             } else if CWVehicleNavigationPolicy.isNavigationStartAcknowledgement(frame) {
                 if phase == .starting, authenticated, wantsSession {
                     retryTask?.cancel()
                     reconnectCount = 0
                     logBLE("仪表已确认导航开启（0x71 ACK）")
-                    transition(.active, CWL("仪表已确认导航开启。"))
+                    transition(.active, CWCWL("仪表已确认导航开启。"))
                 }
                 // STOP has the same empty ACK as START. An older START ACK can
                 // arrive here, so it must never clear a still-queued STOP or be
@@ -478,7 +478,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                 logBLE("0x5B 回包：idx=\(frame.index) · payloadLen=\(frame.payload.count) · rem=\(remaining) · advSNLen=\(advLen.map(String.init) ?? "nil") · usedSNLen=\(serialLength)")
                 guard serialLength > 0, serialLength <= 64,
                       frame.payload.count >= 16 + serialLength else {
-                    fail(CWL("车辆返回的认证信息长度无效。"), retryable: false)
+                    fail(CWCWL("车辆返回的认证信息长度无效。"), retryable: false)
                     return
                 }
                 retryTask?.cancel()
@@ -490,16 +490,16 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                     beginAuthentication(with: candidateKeys.removeFirst())
                 } else {
                     guard purpose == .pairing else {
-                        fail(CWL("此车需要重新配对。请停止投屏，再打开「车辆配对」。"), retryable: false)
+                        fail(CWCWL("此车需要重新配对。请停止投屏，再打开「车辆配对」。"), retryable: false)
                         return
                     }
                     if autoPairOnPrecomm {
                         autoPairOnPrecomm = false
-                        transition(.needsPairing, CWL("正在下发配对请求…"))
+                        transition(.needsPairing, CWCWL("正在下发配对请求…"))
                         beginPairing(forceNew: true)
                     } else {
                         wantsSession = false
-                        transition(.needsPairing, CWL("点击「建立本机配对」，然后按一下车上的 P 键确认。"))
+                        transition(.needsPairing, CWCWL("点击「建立本机配对」，然后按一下车上的 P 键确认。"))
                     }
                 }
             case (.pairing, 0x5c):
@@ -518,7 +518,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                     #if canImport(UIKit)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     #endif
-                    transition(.pairing, CWL("车机已就绪！请现在短按一下车上的 P 键确认配对。"))
+                    transition(.pairing, CWCWL("车机已就绪！请现在短按一下车上的 P 键确认配对。"))
                 }
                 // Repeated idx=0 replies mean the vehicle is still waiting for P button press.
             case (.authenticating, 0x5d):
@@ -535,35 +535,35 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                         let alreadySelected = garage.selected?.id == selection.id
                         updateGarage { $0.save(selection) }
                         finishDisconnect(message: alreadySelected
-                            ? CWL("配对完成。现在可以直接启动投屏。")
-                            : CWL("配对完成。请在「已配对车辆」中选择这台车。"))
+                            ? CWCWL("配对完成。现在可以直接启动投屏。")
+                            : CWCWL("配对完成。请在「已配对车辆」中选择这台车。"))
                     } else if purpose == .projection && wantsSession {
                         requestNavigation()
                     }
                 } else {
                     logBLE("0x5D 被车端拒绝：idx=\(frame.index)")
-                    authenticationFailed(CWL("车辆未接受保存的密钥。"))
+                    authenticationFailed(CWCWL("车辆未接受保存的密钥。"))
                 }
             default: break
             }
-        } catch { fail(CWL("认证处理失败：{1}", [error.localizedDescription]), retryable: false) }
+        } catch { fail(CWCWL("认证处理失败：{1}", [error.localizedDescription]), retryable: false) }
     }
 
     private func send(command: UInt8, destination: UInt8, index: UInt8 = 0, payload: Data = Data()) throws {
         guard let peripheral, peripheral.state == .connected, writeCharacteristic != nil else {
-            throw SessionError.message(CWL("蓝牙发送通道尚未就绪。"))
+            throw SessionError.message(CWCWL("蓝牙发送通道尚未就绪。"))
         }
         let frame = CWVehicleBLEFrame(src: 0x3e, dst: destination, command: command, index: index, payload: payload)
         guard CWVehicleNavigationPolicy.permits(frame, pairing: purpose == .pairing && phase == .pairing,
                                              authenticated: authenticated,
                                              wantsNavigation: purpose == .projection && wantsSession) else {
-            throw SessionError.message(CWL("当前车辆会话不允许发送该命令。"))
+            throw SessionError.message(CWCWL("当前车辆会话不允许发送该命令。"))
         }
         let plain = try frame.encode()
         let wire = try crypto.encrypt(plain)
         logBLE("TX dst=0x\(String(format: "%02X", Int(destination))) cmd=0x\(String(format: "%02X", Int(command))) idx=0x\(String(format: "%02X", Int(index))) payloadLen=\(payload.count) wireLen=\(wire.count) canWriteNR=\(peripheral.canSendWriteWithoutResponse)")
         guard outgoing.count < 16, queuedBytes + wire.count <= 4096 else {
-            throw SessionError.message(CWL("蓝牙发送队列拥塞。"))
+            throw SessionError.message(CWCWL("蓝牙发送队列拥塞。"))
         }
         let wasEmpty = outgoing.isEmpty
         outgoing.append(Outgoing(data: wire))
@@ -576,7 +576,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         guard let peripheral, peripheral.state == .connected, let characteristic = writeCharacteristic,
               !disconnecting else { return }
         let maximum = peripheral.maximumWriteValueLength(for: .withoutResponse)
-        guard maximum > 0 else { fail(CWL("蓝牙协商的写入长度无效。"), retryable: false); return }
+        guard maximum > 0 else { fail(CWCWL("蓝牙协商的写入长度无效。"), retryable: false); return }
         while peripheral.canSendWriteWithoutResponse && !outgoing.isEmpty {
             var first = outgoing[0]
             let end = min(first.data.count, first.offset + maximum)
@@ -595,11 +595,11 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             // writeNR has no protocol ACK. Give the controller a bounded flush
             // window, then release BLE without ever setting navigation to 1 again.
             endingAfterExitReply = false
-            armDeadline(seconds: 0.5) { $0.finishDisconnect(message: CWL("仪表已主动结束导航，会话已停止。")) }
+            armDeadline(seconds: 0.5) { $0.finishDisconnect(message: CWCWL("仪表已主动结束导航，会话已停止。")) }
         } else if endingAfterStopWrite {
             endingAfterStopWrite = false
             stopWriteSubmitted = true
-            armDeadline(seconds: 0.5) { $0.finishDisconnect(message: CWL("停止指令已发送，会话已断开。")) }
+            armDeadline(seconds: 0.5) { $0.finishDisconnect(message: CWCWL("停止指令已发送，会话已断开。")) }
         }
     }
 
@@ -623,13 +623,13 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         reconnectTask?.cancel()
         retryTask?.cancel()
         retainOnlyPartialWrite()
-        transition(.stopping, CWL("仪表已主动结束导航，正在确认退出；不会自动重新开启。"))
+        transition(.stopping, CWCWL("仪表已主动结束导航，正在确认退出；不会自动重新开启。"))
         endingAfterExitReply = true
-        armDeadline(seconds: 2) { $0.finishDisconnect(message: CWL("仪表已主动结束导航，会话已停止。")) }
+        armDeadline(seconds: 2) { $0.finishDisconnect(message: CWCWL("仪表已主动结束导航，会话已停止。")) }
         do {
             // M5 setNaviExit is writeNR, command 71/index FF with absent data.
             try send(command: 0x71, destination: 0x23, index: 0xff)
-        } catch { finishDisconnect(message: CWL("仪表已主动结束导航，会话已停止。")) }
+        } catch { finishDisconnect(message: CWCWL("仪表已主动结束导航，会话已停止。")) }
     }
 
     private func scheduleWriteWatchdog() {
@@ -637,7 +637,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         let task = DispatchWorkItem { [weak self] in
             guard let self, self.epoch == captured, !self.outgoing.isEmpty else { return }
             if DispatchTime.now().uptimeNanoseconds - self.lastWriteProgress >= 8_000_000_000 {
-                self.fail(CWL("蓝牙写入长时间受阻，将重新建立会话。"), retryable: true)
+                self.fail(CWCWL("蓝牙写入长时间受阻，将重新建立会话。"), retryable: true)
             } else { self.pumpWrites() }
         }
         writeWatchdog = task
@@ -652,11 +652,11 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                   self.wantsSession, !self.disconnecting else { return }
             guard self.outgoing.isEmpty else { self.scheduleHandshakeRetry(for: expected); return }
             guard self.retries < (expected == .starting ? 4 : 2) else {
-                if expected == .authenticating { self.authenticationFailed(CWL("车辆密钥认证超时。")) }
+                if expected == .authenticating { self.authenticationFailed(CWCWL("车辆密钥认证超时。")) }
                 else {
                     let timeout = expected == .starting
-                        ? CWL("仪表开启导航确认超时。")
-                        : CWL("读取车辆认证参数超时。")
+                        ? CWCWL("仪表开启导航确认超时。")
+                        : CWCWL("读取车辆认证参数超时。")
                     self.fail(timeout, retryable: true)
                 }
                 return
@@ -672,7 +672,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                 default: return
                 }
                 self.scheduleHandshakeRetry(for: expected)
-            } catch { self.fail(CWL("蓝牙重试发送失败。"), retryable: true) }
+            } catch { self.fail(CWCWL("蓝牙重试发送失败。"), retryable: true) }
         }
         retryTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + (expected == .starting ? 1 : 3), execute: task)
@@ -687,7 +687,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                 self.readyForButtonPress = false
                 self.currentKey = nil
                 self.wantsSession = false
-                self.transition(.needsPairing, CWL("等待 P 键确认超时。请重新点击「建立本机配对」，等提示「车机已就绪」后再按车上的 P 键。"))
+                self.transition(.needsPairing, CWCWL("等待 P 键确认超时。请重新点击「建立本机配对」，等提示「车机已就绪」后再按车上的 P 键。"))
                 return
             }
             if !self.readyForButtonPress {
@@ -695,7 +695,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                 if self.pairingAckWaitRetries >= 8 {
                     self.logBLE("连续 8 次 0x5C 未收到车机就绪回包(idx=0)，自动重连重试配对")
                     self.autoPairOnPrecomm = true
-                    self.fail(CWL("车机未响应配对请求，正在自动重连重试（请先不要按 P 键）…"), retryable: true)
+                    self.fail(CWCWL("车机未响应配对请求，正在自动重连重试（请先不要按 P 键）…"), retryable: true)
                     return
                 }
             }
@@ -704,7 +704,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                     try self.send(command: 0x5c, destination: 0x04, payload: key)
                 }
                 self.schedulePairingRetry()
-            } catch { self.fail(CWL("配对发送失败，待确认密钥仍已保存。"), retryable: false) }
+            } catch { self.fail(CWCWL("配对发送失败，待确认密钥仍已保存。"), retryable: false) }
         }
         retryTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: task)
@@ -774,13 +774,13 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         logBLE("认证失败：\(reason) · remainingCandidates=\(authenticationAttempts.remaining(from: candidateKeys).count)")
         if let currentKey { authenticationAttempts.reject(currentKey) }
         if !authenticationAttempts.remaining(from: candidateKeys).isEmpty {
-            fail(CWL("{1} 将重新握手尝试另一份已保存密钥。", [reason]), retryable: true)
+            fail(CWCWL("{1} 将重新握手尝试另一份已保存密钥。", [reason]), retryable: true)
         } else {
             if let selection = attemptVehicle, !garage.vehicles.contains(where: { $0.id == selection.id }) {
                 staleKeyVehicleID = selection.id
                 staleKeyVehicleName = selection.name
             }
-            fail(CWL("{1} 已停止自动重试。可在「车辆配对」清除残留密钥后重新扫描配对。", [reason]), retryable: false)
+            fail(CWCWL("{1} 已停止自动重试。可在「车辆配对」清除残留密钥后重新扫描配对。", [reason]), retryable: false)
         }
     }
 
@@ -834,15 +834,15 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         guard wantsSession, central.state == .poweredOn, !disconnecting else { return }
         guard reconnectCount < 5 else {
             finishAttempt()
-            transition(.failed, CWL("连续重连失败。请重新发起连接。"))
+            transition(.failed, CWCWL("连续重连失败。请重新发起连接。"))
             return
         }
         reconnectTask?.cancel()
         reconnectCount += 1
         let delay = min(20.0, pow(2.0, Double(reconnectCount)))
         let message = autoPairOnPrecomm
-            ? CWL("正在重置配对会话，{1} 秒后重连（{2}/5），请先不要按 P 键…", [String(Int(delay)), String(reconnectCount)])
-            : CWL("连接中断，{1} 秒后重连（{2}/5）；不会自动重新配对。", [String(Int(delay)), String(reconnectCount)])
+            ? CWCWL("正在重置配对会话，{1} 秒后重连（{2}/5），请先不要按 P 键…", [String(Int(delay)), String(reconnectCount)])
+            : CWCWL("连接中断，{1} 秒后重连（{2}/5）；不会自动重新配对。", [String(Int(delay)), String(reconnectCount)])
         transition(.reconnecting, message)
         let captured = epoch
         let task = DispatchWorkItem { [weak self] in
@@ -860,7 +860,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             connectPeripheral(item)
         } else {
             finishAttempt()
-            transition(.failed, CWL("系统找不到已保存的车辆，请重新扫描。"))
+            transition(.failed, CWCWL("系统找不到已保存的车辆，请重新扫描。"))
         }
     }
 
@@ -868,13 +868,13 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
 
     private func reportBluetoothState() {
         switch central.state {
-        case .poweredOff: transition(.unavailable, CWL("蓝牙已关闭，请在系统设置开启。"))
-        case .unauthorized: transition(.unavailable, CWL("未获蓝牙权限，请在系统设置允许此 App 使用蓝牙。"))
-        case .unsupported: transition(.unavailable, CWL("此设备不支持低功耗蓝牙。"))
-        case .resetting: transition(.unavailable, CWL("系统蓝牙正在重置，等待恢复。"))
-        case .unknown: transition(.unavailable, CWL("正在等待系统蓝牙就绪。"))
+        case .poweredOff: transition(.unavailable, CWCWL("蓝牙已关闭，请在系统设置开启。"))
+        case .unauthorized: transition(.unavailable, CWCWL("未获蓝牙权限，请在系统设置允许此 App 使用蓝牙。"))
+        case .unsupported: transition(.unavailable, CWCWL("此设备不支持低功耗蓝牙。"))
+        case .resetting: transition(.unavailable, CWCWL("系统蓝牙正在重置，等待恢复。"))
+        case .unknown: transition(.unavailable, CWCWL("正在等待系统蓝牙就绪。"))
         case .poweredOn: break
-        @unknown default: transition(.unavailable, CWL("系统蓝牙暂不可用。"))
+        @unknown default: transition(.unavailable, CWCWL("系统蓝牙暂不可用。"))
         }
     }
 
@@ -900,7 +900,7 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
         else if wantsSession, peripheral == nil { reconnectVehicle() }
         else if pendingRePair != nil { startPendingRePair() }
         else if pendingProjection != nil { startPendingProjection() }
-        else if phase == .unavailable { transition(.idle, CWL("蓝牙已就绪。")) }
+        else if phase == .unavailable { transition(.idle, CWCWL("蓝牙已就绪。")) }
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover item: CBPeripheral,
@@ -944,11 +944,11 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
         peripherals[item.identifier] = item
         scanDetails[item.identifier] = evidence
         let detail: String
-        if !advertisement.canAttemptLocalAuthentication { detail = CWL("尚未实现广播版本 v{1} 的握手。", [String(advertisement.protocolVersion)]) }
-        else if evidence.localName.isEmpty { detail = CWL("已识别，等待设备广播名称。") }
-        else if !evidence.hasConnectableAdvertisement { detail = CWL("已识别，等待可连接的广播。") }
-        else { detail = CWL("已识别，可连接（广播 v{1}）。", [String(advertisement.protocolVersion)]) }
-        let displayName = evidence.localName.isEmpty ? (item.name ?? CWL("未命名设备")) : evidence.localName
+        if !advertisement.canAttemptLocalAuthentication { detail = CWCWL("尚未实现广播版本 v{1} 的握手。", [String(advertisement.protocolVersion)]) }
+        else if evidence.localName.isEmpty { detail = CWCWL("已识别，等待设备广播名称。") }
+        else if !evidence.hasConnectableAdvertisement { detail = CWCWL("已识别，等待可连接的广播。") }
+        else { detail = CWCWL("已识别，可连接（广播 v{1}）。", [String(advertisement.protocolVersion)]) }
+        let displayName = evidence.localName.isEmpty ? (item.name ?? CWCWL("未命名设备")) : evidence.localName
         if evidence.isEligible, loggedDiscovered.insert(item.identifier).inserted {
             let tlvSummary = advertisement.rawTLVs.map { "t\($0.type)=\($0.value.count)B" }.joined(separator: ",")
             logBLE("发现车辆：\(displayName) · mfg=0x\(String(format: "%04X", Int(advertisement.manufacturerID))) · v\(advertisement.protocolVersion) · advSNLen=\(advertisement.serialNumberLength.map(String.init) ?? "nil") · tlvs=[\(tlvSummary)]")
@@ -971,7 +971,7 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
         resetAttempt()
         peripheral = nil
         if wantsSession { scheduleReconnect() }
-        else if purpose != nil { finishDisconnect(message: CWL("车辆蓝牙连接已断开。")) }
+        else if purpose != nil { finishDisconnect(message: CWCWL("车辆蓝牙连接已断开。")) }
         else { startPendingProjection() }
     }
 
@@ -979,11 +979,11 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
         guard isCurrent(item) else { return }
         logBLE("BLE 断开：phase=\(phase.rawValue) · disconnecting=\(disconnecting) · err=\(error?.localizedDescription ?? "无")")
         if !disconnecting && phase == .authenticating {
-            authenticationFailed(CWL("认证期间连接中断。"))
+            authenticationFailed(CWCWL("认证期间连接中断。"))
             return
         }
         if !disconnecting && phase == .pairing {
-            fail(CWL("配对连接已中断，已停止自动重试；待确认密钥已保留。"), retryable: false)
+            fail(CWCWL("配对连接已中断，已停止自动重试；待确认密钥已保留。"), retryable: false)
             return
         }
         let retry = wantsSession && (reconnectAfterDisconnect || phase != .stopping)
@@ -991,7 +991,7 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
         peripheral = nil
         reconnectAfterDisconnect = false
         if retry { scheduleReconnect() }
-        else if purpose != nil { finishDisconnect(message: CWL("车辆蓝牙连接已断开。")) }
+        else if purpose != nil { finishDisconnect(message: CWCWL("车辆蓝牙连接已断开。")) }
         else { startPendingProjection() }
     }
 }
@@ -1002,7 +1002,7 @@ extension NinebotVehicleConnection: @preconcurrency CBPeripheralDelegate {
         guard error == nil, let service = item.services?.first(where: { $0.uuid == Self.service }) else {
             let uuids = item.services?.map(\.uuid.uuidString).joined(separator: ",") ?? "none"
             logBLE("服务发现失败：err=\(error?.localizedDescription ?? "无") · services=[\(uuids)]")
-            fail(CWL("未发现九号指令服务。"), retryable: false)
+            fail(CWCWL("未发现九号指令服务。"), retryable: false)
             return
         }
         logBLE("已发现 6E400001 服务，查找读写特征")
@@ -1017,7 +1017,7 @@ extension NinebotVehicleConnection: @preconcurrency CBPeripheralDelegate {
               let notify = service.characteristics?.first(where: { $0.uuid == Self.notifyID }),
               notify.properties.contains(.notify) || notify.properties.contains(.indicate) else {
             logBLE("特征发现失败：err=\(error?.localizedDescription ?? "无")")
-            fail(CWL("指令服务缺少写入或通知能力。"), retryable: false)
+            fail(CWCWL("指令服务缺少写入或通知能力。"), retryable: false)
             return
         }
         writeCharacteristic = write
@@ -1032,7 +1032,7 @@ extension NinebotVehicleConnection: @preconcurrency CBPeripheralDelegate {
         guard isCurrent(item), !disconnecting, characteristic === notifyCharacteristic else { return }
         guard error == nil, characteristic.isNotifying else {
             logBLE("开启通知失败：err=\(error?.localizedDescription ?? "无") · isNotifying=\(characteristic.isNotifying)")
-            fail(CWL("蓝牙通知已关闭或启用失败。"), retryable: true)
+            fail(CWCWL("蓝牙通知已关闭或启用失败。"), retryable: true)
             return
         }
         logBLE("BLE 通知已启用")
@@ -1043,7 +1043,7 @@ extension NinebotVehicleConnection: @preconcurrency CBPeripheralDelegate {
         guard isCurrent(item), !disconnecting, characteristic === notifyCharacteristic else { return }
         guard error == nil, let data = characteristic.value else {
             logBLE("读取通知值失败：err=\(error?.localizedDescription ?? "无")")
-            fail(CWL("读取蓝牙通知失败。"), retryable: true)
+            fail(CWCWL("读取蓝牙通知失败。"), retryable: true)
             return
         }
         let captured = epoch
@@ -1064,13 +1064,13 @@ extension NinebotVehicleConnection: @preconcurrency CBPeripheralDelegate {
                     if phase == .pairing && !readyForButtonPress && wire.count == 13 && wireSerial == 2 {
                         logBLE("检测到车机就绪前收到旧会话包（可能提前按了 P 键），自动重连重新发起配对")
                         autoPairOnPrecomm = true
-                        fail(CWL("检测到提前按了 P 键，正在自动重连重试；请等提示「车机已就绪」后再按 P 键…"), retryable: true)
+                        fail(CWCWL("检测到提前按了 P 键，正在自动重连重试；请等提示「车机已就绪」后再按 P 键…"), retryable: true)
                         return
                     }
                 }
                 if invalidPacketCount >= 8 {
-                    if phase == .authenticating { authenticationFailed(CWL("保存的密钥无法验证车辆回复。")) }
-                    else { fail(CWL("连续收到无法验证的蓝牙数据，将重新认证。"), retryable: wantsSession) }
+                    if phase == .authenticating { authenticationFailed(CWCWL("保存的密钥无法验证车辆回复。")) }
+                    else { fail(CWCWL("连续收到无法验证的蓝牙数据，将重新认证。"), retryable: wantsSession) }
                     return
                 }
             }
@@ -1084,6 +1084,6 @@ extension NinebotVehicleConnection: @preconcurrency CBPeripheralDelegate {
 
     func peripheral(_ item: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
         guard isCurrent(item), !disconnecting, invalidatedServices.contains(where: { $0.uuid == Self.service }) else { return }
-        fail(CWL("车辆指令服务已变化，将重新连接。"), retryable: true)
+        fail(CWCWL("车辆指令服务已变化，将重新连接。"), retryable: true)
     }
 }

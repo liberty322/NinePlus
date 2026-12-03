@@ -68,6 +68,7 @@ final class NinebotDashEngine: ObservableObject {
         static let screen = "ninebot.dash.screen"
         static let target = "ninebot.dash.target"
         static let cast = "ninebot.dash.cast"
+        static let profile = "ninebot.dash.profile"
     }
 
     // MARK: 连接状态
@@ -96,6 +97,16 @@ final class NinebotDashEngine: ObservableObject {
     @Published var theme: DashboardTheme { didSet { store(theme.rawValue, Keys.theme) } }
     @Published var screenModel: NinebotDashboardModel { didSet { store(screenModel.rawValue, Keys.screen) } }
     @Published var targetIP: String { didSet { store(targetIP, Keys.target) } }
+    /// 车型档位：决定各数据所在的板号/寄存器，选错会导致车速恒为 0
+    @Published var profilePreset: NinebotVehicleProfile.Preset {
+        didSet {
+            store(profilePreset.rawValue, Keys.profile)
+            if connectionState.isConnected {
+                client.updateProfile(resolvedProfile)
+                appendLog("已切换车型档位：\(profilePreset.displayName)")
+            }
+        }
+    }
     @Published private(set) var castOutput: NinebotCastOutput = .off
     @Published private(set) var previewImage: CGImage?
     @Published private(set) var projectionState: NinebotTFTProjectionState = .idle
@@ -121,12 +132,23 @@ final class NinebotDashEngine: ObservableObject {
         theme = DashboardTheme(rawValue: defaults.string(forKey: Keys.theme) ?? "") ?? .cyberSport
         screenModel = NinebotDashboardModel(rawValue: defaults.string(forKey: Keys.screen) ?? "") ?? .fiveInch
         targetIP = defaults.string(forKey: Keys.target) ?? "192.168.1.1"
+        profilePreset = NinebotVehicleProfile.Preset(
+            rawValue: defaults.string(forKey: Keys.profile) ?? ""
+        ) ?? .mainstreamTwoWheeler
 
         transport = CoreBluetoothTransport()
         client = NinebotBLETelemetryClient(transport: transport)
 
         wireCallbacks()
         startRenderLoop()
+    }
+
+    /// 实际下发给客户端的车型参数
+    var resolvedProfile: NinebotVehicleProfile {
+        switch profilePreset {
+        case .scooterGT3Series: return .scooterGT3
+        case .custom, .mainstreamTwoWheeler: return .defaultTwoWheeler
+        }
     }
 
     private func store(_ value: String, _ key: String) {
@@ -261,7 +283,7 @@ final class NinebotDashEngine: ObservableObject {
         peakRegenWatts = 0
         client.configureTFTProjection(enabled: castOutput == .instrument, mode: .simpleNavi)
         appendLog("开始连接 \(credentials.sn)（密钥 \(credentials.maskedBLEKey)）")
-        client.connect(credentials: credentials, profile: .defaultTwoWheeler)
+        client.connect(credentials: credentials, profile: resolvedProfile)
     }
 
     func disconnect() {

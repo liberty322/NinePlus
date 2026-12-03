@@ -16,7 +16,7 @@ final class CWUDPSocket: @unchecked Sendable {
         let fd = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
         guard fd >= 0 else {
             let code = errno
-            throw NinebotSocketError.operation(CWL("创建 UDP socket"), code)
+            throw NinebotSocketError.operation(CWCWL("创建 UDP socket"), code)
         }
 
         do {
@@ -33,7 +33,7 @@ final class CWUDPSocket: @unchecked Sendable {
             }
             guard bindResult == 0 else {
                 let code = errno
-                throw NinebotSocketError.operation(CWL("绑定 {1}:{2}", [localIP, String(localPort)]), code)
+                throw NinebotSocketError.operation(CWCWL("绑定 {1}:{2}", [localIP, String(localPort)]), code)
             }
 
             var remoteAddress = try Self.address(ip: remoteIP, port: remotePort)
@@ -44,7 +44,7 @@ final class CWUDPSocket: @unchecked Sendable {
             }
             guard connectResult == 0 else {
                 let code = errno
-                throw NinebotSocketError.operation(CWL("连接 {1}:{2}", [remoteIP, String(remotePort)]), code)
+                throw NinebotSocketError.operation(CWCWL("连接 {1}:{2}", [remoteIP, String(remotePort)]), code)
             }
 
             let currentFlags = fcntl(fd, F_GETFL, 0)
@@ -76,7 +76,7 @@ final class CWUDPSocket: @unchecked Sendable {
                 return
             }
             let retryable = code == EAGAIN || code == EWOULDBLOCK || code == ENOBUFS || code == EINTR
-            guard retryOnBackpressure, retryable, attempt < 4 else { throw NinebotSocketError.operation(CWL("发送 UDP 数据"), code) }
+            guard retryOnBackpressure, retryable, attempt < 4 else { throw NinebotSocketError.operation(CWCWL("发送 UDP 数据"), code) }
             attempt += 1
             // 1 + 2 + 3 + 4 ms，最坏约 10 ms，给 Wi-Fi 驱动队列排空的时间
             usleep(useconds_t(1_000 * attempt))
@@ -94,7 +94,7 @@ final class CWUDPSocket: @unchecked Sendable {
         let code = errno
         if code == EAGAIN || code == EWOULDBLOCK || code == EINTR || code == ECONNREFUSED { return nil }
         if toleratingRoutingErrors, NinebotSocketError.isRoutingError(code) { return nil }
-        throw NinebotSocketError.operation(CWL("接收 UDP 数据"), code)
+        throw NinebotSocketError.operation(CWCWL("接收 UDP 数据"), code)
     }
 
     func close() {
@@ -146,13 +146,13 @@ enum NinebotSocketError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidAddress(let address):
-            CWL("IPv4 地址无效：{1}", [String(describing: address)])
+            CWCWL("IPv4 地址无效：{1}", [String(describing: address)])
         case .operation(let operation, let code):
-            CWL("{1}失败：{2} (errno {3})", [String(describing: operation), String(describing: String(cString: strerror(code))), String(describing: code)])
+            CWCWL("{1}失败：{2} (errno {3})", [String(describing: operation), String(describing: String(cString: strerror(code))), String(describing: code)])
         case .shortWrite(let expected, let actual):
-            CWL("UDP 数据发送不完整：应发送 {1} 字节，实际 {2} 字节", [String(describing: expected), String(describing: actual)])
+            CWCWL("UDP 数据发送不完整：应发送 {1} 字节，实际 {2} 字节", [String(describing: expected), String(describing: actual)])
         case .closed:
-            CWL("UDP socket 已关闭")
+            CWCWL("UDP socket 已关闭")
         }
     }
 }

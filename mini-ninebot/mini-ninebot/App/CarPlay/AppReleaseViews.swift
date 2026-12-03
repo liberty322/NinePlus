@@ -135,10 +135,10 @@ struct ReleaseHistoryView: View {
                                 .foregroundStyle(.primary)
                             Spacer()
                             if ReleaseVersion(release.version) == ReleaseVersion(installed) {
-                                Text(CWL("当前安装")).foregroundStyle(.secondary).font(.caption)
+                                Text(CWCWL("当前安装")).foregroundStyle(.secondary).font(.caption)
                             }
                             if release.tag_name == latestTag {
-                                Text(CWL("最新发布")).foregroundStyle(.blue).font(.caption)
+                                Text(CWCWL("最新发布")).foregroundStyle(.blue).font(.caption)
                             }
                         }
                         if let date = release.published_at {
@@ -151,20 +151,20 @@ struct ReleaseHistoryView: View {
             if let error {
                 Section {
                     Text(error).foregroundStyle(.secondary)
-                    Button(CWL("重试")) { Task { await load() } }
+                    Button(CWCWL("重试")) { Task { await load() } }
                 }
             } else if loading {
                 HStack { Spacer(); ProgressView(); Spacer() }
             } else if releases.isEmpty {
-                Text(CWL("暂无公开版本")).foregroundStyle(.secondary)
+                Text(CWCWL("暂无公开版本")).foregroundStyle(.secondary)
             } else if hasNext {
-                Button(CWL("加载更多")) { Task { await load() } }
+                Button(CWCWL("加载更多")) { Task { await load() } }
             }
             Section {
-                Link(CWL("在 GitHub 查看"), destination: AppRelease.repository.appendingPathComponent("releases"))
+                Link(CWCWL("在 GitHub 查看"), destination: AppRelease.repository.appendingPathComponent("releases"))
             }
         }
-        .navigationTitle(CWL("版本记录"))
+        .navigationTitle(CWCWL("版本记录"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if releases.isEmpty { await load() }
@@ -214,9 +214,9 @@ struct ReleaseDetailView: View {
 
     private var status: String {
         guard release.tag_name == latestTag, let update = release.update else {
-            return CWL("版本详情")
+            return CWCWL("版本详情")
         }
-        return update.build > installedBuild ? CWL("发现新版本") : CWL("已是最新发布版本")
+        return update.build > installedBuild ? CWCWL("发现新版本") : CWCWL("已是最新发布版本")
     }
 
     var body: some View {
@@ -227,21 +227,21 @@ struct ReleaseDetailView: View {
                         .font(.subheadline.weight(.medium)).foregroundStyle(.blue)
                     Text("CarWithin \(release.version)").font(.title2.bold())
                     if let update = release.update {
-                        Text(CWL("发布构建 {1}", [String(describing: update.build)])).font(.subheadline).foregroundStyle(.secondary)
+                        Text(CWCWL("发布构建 {1}", [String(describing: update.build)])).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    Text(CWL("当前安装 {1}（{2}）", [String(describing: installed), String(describing: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-")]))
+                    Text(CWCWL("当前安装 {1}（{2}）", [String(describing: installed), String(describing: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-")]))
                         .font(.subheadline).foregroundStyle(.secondary)
                     if let date = release.published_at {
                         Text(date, style: .date).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                ReleaseNotesView(markdown: release.update?.localizedNotes() ?? release.body ?? CWL("此版本暂无更新说明。"))
+                ReleaseNotesView(markdown: release.update?.localizedNotes() ?? release.body ?? CWCWL("此版本暂无更新说明。"))
                 if release.update != nil, let body = release.body, !body.isEmpty {
-                    DisclosureGroup(CWL("完整发布说明"), isExpanded: $expandedNotes) {
+                    DisclosureGroup(CWCWL("完整发布说明"), isExpanded: $expandedNotes) {
                         ReleaseNotesView(markdown: body).padding(.top, 12)
                     }
                 }
-                Link(CWL("在 GitHub 查看"), destination: release.pageURL)
+                Link(CWCWL("在 GitHub 查看"), destination: release.pageURL)
                     .frame(maxWidth: .infinity)
             }
             .padding(24)
@@ -252,19 +252,19 @@ struct ReleaseDetailView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 if !supportedOS {
-                    Text(CWL("此版本需要 iOS {1} 或更高版本。", [String(describing: release.update?.minimumOSVersion ?? "")]))
+                    Text(CWCWL("此版本需要 iOS {1} 或更高版本。", [String(describing: release.update?.minimumOSVersion ?? "")]))
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if let asset = release.ipa {
                     ReleaseDownloadView(asset: asset, canDownload: canDownload)
                 } else {
-                    Text(CWL("此版本暂无 IPA 附件。")).font(.footnote).foregroundStyle(.secondary)
+                    Text(CWCWL("此版本暂无 IPA 附件。")).font(.footnote).foregroundStyle(.secondary)
                 }
                 if automatic {
-                    Button(CWL("下次再说")) {
+                    Button(CWCWL("下次再说")) {
                         AppUpdatePolicy().snooze()
                         finish()
                     }.buttonStyle(ReleaseActionStyle(kind: .secondary))
-                    Button(CWL("此版本不再提醒")) {
+                    Button(CWCWL("此版本不再提醒")) {
                         AppUpdatePolicy().ignore(release)
                         finish()
                     }.buttonStyle(ReleaseActionStyle(kind: .outline))
@@ -278,12 +278,12 @@ struct ReleaseDetailView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .overlay(alignment: .top) { Divider() }
         }
-        .navigationTitle(automatic ? CWL("版本更新") : CWL("版本详情"))
+        .navigationTitle(automatic ? CWCWL("版本更新") : CWCWL("版本详情"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if close != nil {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(CWL("完成")) {
+                    Button(CWCWL("完成")) {
                         if automatic { AppUpdatePolicy().snooze() }
                         finish()
                     }
@@ -338,35 +338,35 @@ private struct ReleaseDownloadView: View {
             if download.isDownloading {
                 if let progress = download.progress {
                     ProgressView(value: progress)
-                    Text(CWL("正在下载 {1}%", [String(describing: Int(progress * 100))])).font(.subheadline)
-                } else { ProgressView(CWL("正在连接下载…")) }
-                Button(CWL("取消下载"), role: .cancel) { download.cancel() }
+                    Text(CWCWL("正在下载 {1}%", [String(describing: Int(progress * 100))])).font(.subheadline)
+                } else { ProgressView(CWCWL("正在连接下载…")) }
+                Button(CWCWL("取消下载"), role: .cancel) { download.cancel() }
                     .buttonStyle(ReleaseActionStyle(kind: .outline))
             } else if let file = download.file {
                 Button { sharing = true } label: {
-                    Label(CWL("打开或分享 IPA"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                    Label(CWCWL("打开或分享 IPA"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
                 }.buttonStyle(ReleaseActionStyle(kind: .primary))
                 Button { exporting = true } label: {
-                    Label(CWL("保存到文件"), systemImage: "folder").frame(maxWidth: .infinity)
+                    Label(CWCWL("保存到文件"), systemImage: "folder").frame(maxWidth: .infinity)
                 }.buttonStyle(ReleaseActionStyle(kind: .secondary))
-                Text(CWL("下载完成 · {1}", [String(describing: file.lastPathComponent)]))
+                Text(CWCWL("下载完成 · {1}", [String(describing: file.lastPathComponent)]))
                     .font(.caption).foregroundStyle(.secondary)
                 if download.asset.sha256 == nil {
-                    Text(CWL("此历史版本未提供 SHA-256，已核对文件大小与格式。")).font(.caption).foregroundStyle(.secondary)
+                    Text(CWCWL("此历史版本未提供 SHA-256，已核对文件大小与格式。")).font(.caption).foregroundStyle(.secondary)
                 }
             } else {
                 Button {
                     guard canDownload() else {
-                        download.error = CWL("请先停止 CarPlay，再下载 IPA。")
+                        download.error = CWCWL("请先停止 CarPlay，再下载 IPA。")
                         return
                     }
                     download.start()
                 } label: {
-                    Label(CWL("下载此版本 · {1}", [String(describing: ByteCountFormatter.string(fromByteCount: download.asset.size, countStyle: .file))]),
+                    Label(CWCWL("下载此版本 · {1}", [String(describing: ByteCountFormatter.string(fromByteCount: download.asset.size, countStyle: .file))]),
                           systemImage: "arrow.down.circle")
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(ReleaseActionStyle(kind: .primary))
-                Text(CWL("IPA 需自行签名安装；下载后可分享给签名工具或保存到文件。"))
+                Text(CWCWL("IPA 需自行签名安装；下载后可分享给签名工具或保存到文件。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let error = download.error {

@@ -37,14 +37,14 @@ final class ThinkerRideBLE: NSObject, CBCentralManagerDelegate, CBPeripheralDele
             let token = self.generation
             self.queue.asyncAfter(deadline: .now() + 35) { [weak self] in
                 guard let self, !self.stopped, token == self.generation, !self.confirmed else { return }
-                self.fail(CWL("仪表蓝牙配对未确认，请在仪表上确认并重试。"))
+                self.fail(CWCWL("仪表蓝牙配对未确认，请在仪表上确认并重试。"))
             }
         }
     }
     private func beginScan() {
         guard !stopped, scanRequested else { return }
         guard central.state == .poweredOn else {
-            if central.state != .unknown && central.state != .resetting { fail(CWL("请开启蓝牙并允许 CarWithin 使用蓝牙。")) }; return
+            if central.state != .unknown && central.state != .resetting { fail(CWCWL("请开启蓝牙并允许 CarWithin 使用蓝牙。")) }; return
         }
         if let selected, let p = central.retrievePeripherals(withIdentifiers: [selected]).first {
             connectPeripheral(p); return
@@ -67,22 +67,22 @@ final class ThinkerRideBLE: NSObject, CBCentralManagerDelegate, CBPeripheralDele
         central.stopScan(); peripheral = p; p.delegate = self; central.connect(p)
     }
     func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) { p.discoverServices([CBUUID(string: ThinkerRideProtocol.service)]) }
-    func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) { fail(CWL("仪表蓝牙连接失败。")) }
+    func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) { fail(CWCWL("仪表蓝牙连接失败。")) }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
-        if !stopped { fail(CWL("仪表蓝牙已断开，请重新启动投屏。")) }
+        if !stopped { fail(CWCWL("仪表蓝牙已断开，请重新启动投屏。")) }
     }
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
-        guard error == nil, let service = p.services?.first(where: { $0.uuid == CBUUID(string: ThinkerRideProtocol.service) }) else { fail(CWL("未找到仪表投屏蓝牙服务。")); return }
+        guard error == nil, let service = p.services?.first(where: { $0.uuid == CBUUID(string: ThinkerRideProtocol.service) }) else { fail(CWCWL("未找到仪表投屏蓝牙服务。")); return }
         p.discoverCharacteristics(nil, for: service)
     }
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard error == nil,
               let write = service.characteristics?.first(where: { $0.uuid == CBUUID(string: "FFE1") }),
-              let notify = service.characteristics?.first(where: { $0.uuid == CBUUID(string: "FFE2") }) else { fail(CWL("仪表蓝牙通道不完整。")); return }
+              let notify = service.characteristics?.first(where: { $0.uuid == CBUUID(string: "FFE2") }) else { fail(CWCWL("仪表蓝牙通道不完整。")); return }
         writeCharacteristic = write; p.setNotifyValue(true, for: notify)
     }
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        guard error == nil, characteristic.isNotifying else { fail(CWL("无法订阅仪表蓝牙通知。")); return }
+        guard error == nil, characteristic.isNotifying else { fail(CWCWL("无法订阅仪表蓝牙通知。")); return }
         let date = DateFormatter(); date.locale = Locale(identifier: "en_US_POSIX"); date.dateFormat = "yyyy-MM-dd HH:mm:ss"
         ["{\"msg_id\":27,\"func\":\"PAIR\",\"act\":\"get_pairinfo\"}", "{\"msg_id\":13}",
          "{\"msg_id\":25,\"msg_type\":18,\"msg_source\":2,\"language\":2}",
@@ -113,7 +113,7 @@ final class ThinkerRideBLE: NSObject, CBCentralManagerDelegate, CBPeripheralDele
         guard !pumping, !pending.isEmpty, !stopped, let p = peripheral, let c = writeCharacteristic else { return }
         guard c.properties.contains(.writeWithoutResponse), p.canSendWriteWithoutResponse else { return }
         let data = pending.removeFirst()
-        guard data.count <= p.maximumWriteValueLength(for: .withoutResponse) else { fail(CWL("仪表蓝牙写入长度不足，当前固件暂不兼容。")); return }
+        guard data.count <= p.maximumWriteValueLength(for: .withoutResponse) else { fail(CWCWL("仪表蓝牙写入长度不足，当前固件暂不兼容。")); return }
         pumping = true; p.writeValue(data, for: c, type: .withoutResponse)
         queue.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.pumping = false; self?.pump() }
     }

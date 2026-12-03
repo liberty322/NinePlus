@@ -231,17 +231,17 @@ enum H264EncoderError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .frameDropped: CWL("编码器丢弃了一帧")
-        case .create(let code): CWL("无法创建 H.264 编码器（{1}）", [String(describing: code)])
-        case .property(let key, let code): CWL("编码器不接受参数 {1}（{2}）", [String(describing: key), String(describing: code)])
-        case .prepare(let code): CWL("H.264 编码器准备失败（{1}）", [String(describing: code)])
-        case .encode(let code): CWL("提交 H.264 帧失败（{1}）", [String(describing: code)])
-        case .compression(let code): CWL("H.264 压缩失败（{1}）", [String(describing: code)])
-        case .blockCopy(let code): CWL("读取 H.264 输出失败（{1}）", [String(describing: code)])
-        case .missingSampleBuffer: CWL("编码器没有返回有效帧")
-        case .missingBlockBuffer: CWL("编码器输出缺少数据块")
-        case .missingParameterSets: CWL("H.264 关键帧缺少 SPS/PPS")
-        case .invalidated: CWL("H.264 编码器已停止")
+        case .frameDropped: CWCWL("编码器丢弃了一帧")
+        case .create(let code): CWCWL("无法创建 H.264 编码器（{1}）", [String(describing: code)])
+        case .property(let key, let code): CWCWL("编码器不接受参数 {1}（{2}）", [String(describing: key), String(describing: code)])
+        case .prepare(let code): CWCWL("H.264 编码器准备失败（{1}）", [String(describing: code)])
+        case .encode(let code): CWCWL("提交 H.264 帧失败（{1}）", [String(describing: code)])
+        case .compression(let code): CWCWL("H.264 压缩失败（{1}）", [String(describing: code)])
+        case .blockCopy(let code): CWCWL("读取 H.264 输出失败（{1}）", [String(describing: code)])
+        case .missingSampleBuffer: CWCWL("编码器没有返回有效帧")
+        case .missingBlockBuffer: CWCWL("编码器输出缺少数据块")
+        case .missingParameterSets: CWCWL("H.264 关键帧缺少 SPS/PPS")
+        case .invalidated: CWCWL("H.264 编码器已停止")
         }
     }
 }

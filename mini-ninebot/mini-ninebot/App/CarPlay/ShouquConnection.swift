@@ -49,7 +49,7 @@ final class ShouquConnection: @unchecked Sendable {
             let reply = try readControl(probe, timeout: 4)
             guard reply.command == 0x70000011,
                   (try TailingProtocol.object(reply.payload)["status"] as? Bool) == true else {
-                throw TailingError.protocolFailure(CWL("首驱仪表未接受 hello，请确认热点和投屏页面。"))
+                throw TailingError.protocolFailure(CWCWL("首驱仪表未接受 hello，请确认热点和投屏页面。"))
             }
             log("首驱 hello 已确认，等待仪表反向连接")
             // The hello connection must end promptly, before waiting for reverse channels.
@@ -124,7 +124,7 @@ final class ShouquConnection: @unchecked Sendable {
             case 0x10010:
                 let object = try TailingProtocol.object(request.payload)
                 guard let newHUID = object["HUID"] as? String, !newHUID.isEmpty, newHUID.utf8.count <= 128 else {
-                    throw TailingError.protocolFailure(CWL("首驱仪表未提供有效身份。"))
+                    throw TailingError.protocolFailure(CWCWL("首驱仪表未提供有效身份。"))
                 }
                 condition.lock()
                 let mismatch = huid != nil && huid != newHUID
@@ -132,7 +132,7 @@ final class ShouquConnection: @unchecked Sendable {
                 let identity = self.identity
                 condition.broadcast()
                 condition.unlock()
-                guard !mismatch, let identity else { throw TailingError.protocolFailure(CWL("首驱会话内仪表身份改变。")) }
+                guard !mismatch, let identity else { throw TailingError.protocolFailure(CWCWL("首驱会话内仪表身份改变。")) }
                 if first { try send(socket, 0x70000020, seq: request.identifier) }
                 if !capsSent {
                     capsSent = true
@@ -226,14 +226,14 @@ final class ShouquConnection: @unchecked Sendable {
                 condition.unlock()
                 guard let id, let peer, request.payload.count >= 376,
                       let signature = Data(base64Encoded:Data(request.payload.dropFirst(32).prefix(344))) else {
-                    throw TailingError.protocolFailure(CWL("首驱10711缺少完整的身份回显。"))
+                    throw TailingError.protocolFailure(CWCWL("首驱10711缺少完整的身份回显。"))
                 }
                 try id.verify(signature,huid:peer)
                 try socket.write(TailingProtocol.auxiliary(0x11,token:request.token,payload:payload))
                 condition.lock(); viewReady = true; condition.broadcast(); condition.unlock(); accepted = true
                 log("首驱10711：0x0010 → 0x0011，身份握手完成（前4字节已原样回显，视区待单独确认）")
             case 0x60:
-                guard accepted else { throw TailingError.protocolFailure(CWL("首驱视区配置早于身份握手。")) }
+                guard accepted else { throw TailingError.protocolFailure(CWCWL("首驱视区配置早于身份握手。")) }
                 if videoSize == nil {
                     try ShouquProtocol.validateViewArea(request.payload)
                 } else {
@@ -251,7 +251,7 @@ final class ShouquConnection: @unchecked Sendable {
     private func image(_ socket: TailingSocket) throws {
         while true {
             let request = try TailingProtocol.readAuxiliary { try socket.readExactly($0,timeout:15) }
-            guard request.command == 0x72, request.payload.isEmpty else { throw TailingError.protocolFailure(CWL("首驱图像轮询报文不正确。")) }
+            guard request.command == 0x72, request.payload.isEmpty else { throw TailingError.protocolFailure(CWCWL("首驱图像轮询报文不正确。")) }
             condition.lock()
             let now = ProcessInfo.processInfo.systemUptime
             var frame: Data?

@@ -115,7 +115,7 @@ enum FragmentedMP4 {
 
     private enum MP4Error: LocalizedError {
         case invalidFormat
-        var errorDescription: String? { CWL("无法生成浏览器所需的 MP4 视频配置") }
+        var errorDescription: String? { CWCWL("无法生成浏览器所需的 MP4 视频配置") }
     }
 }
 

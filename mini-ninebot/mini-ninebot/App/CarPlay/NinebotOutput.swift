@@ -133,11 +133,11 @@ final class NinebotOutput {
                 let videoSocket = try CWUDPSocket(localIP: local, localPort: videoPort, remoteIP: target, remotePort: videoPort)
                 control = try CWUDPSocket(localIP: local, localPort: controlPort, remoteIP: target, remotePort: controlPort)
                 video = videoSocket
-                report(sevenInch ? CWL("等待九号 7 寸仪表回应…") : CWL("等待九号仪表回应…"))
+                report(sevenInch ? CWCWL("等待九号 7 寸仪表回应…") : CWCWL("等待九号仪表回应…"))
                 switch mode {
-                case .fourThreeInch: onLog(CWL("九号 4.3 寸：JPEG/RTP UDP 5012 · RTCP UDP 5013 · 480×272 · 最高 10 FPS"))
-                case .sevenInch: onLog(CWL("九号 7 寸：KCP/UDP 5012 · RTCP/UDP 5013 · 1024×600 · H.264 Baseline 3.1 · 25 FPS"))
-                case .fiveInch: onLog(CWL("九号 5 寸：UDP 5012/5013 · 848×480 · H.264 Baseline · 30 FPS"))
+                case .fourThreeInch: onLog(CWCWL("九号 4.3 寸：JPEG/RTP UDP 5012 · RTCP UDP 5013 · 480×272 · 最高 10 FPS"))
+                case .sevenInch: onLog(CWCWL("九号 7 寸：KCP/UDP 5012 · RTCP/UDP 5013 · 1024×600 · H.264 Baseline 3.1 · 25 FPS"))
+                case .fiveInch: onLog(CWCWL("九号 5 寸：UDP 5012/5013 · 848×480 · H.264 Baseline · 30 FPS"))
                 }
                 let timer = DispatchSource.makeTimerSource(queue: queue)
                 timer.schedule(deadline: .now(), repeating: .milliseconds(sevenInch ? 10 : usesJPEG ? 20 : 33), leeway: .milliseconds(3))
@@ -149,7 +149,7 @@ final class NinebotOutput {
                 if startupRetries == 1 {
                     onLog(error.localizedDescription)
                 }
-                report(CWL("未收到仪表回应，请检查 Wi-Fi 和仪表 IP。"))
+                report(CWCWL("未收到仪表回应，请检查 Wi-Fi 和仪表 IP。"))
                 queue.asyncAfter(deadline: .now() + 1) { [weak self] in self?.start(local, target) }
             } catch { fail(error) }
         }
@@ -227,7 +227,7 @@ final class NinebotOutput {
                 decoder = nil
                 lock.withLock { decoded = nil; decodeError = nil }
                 waitingForIDR = true
-                logCodecFailure(CWL("解码"), error)
+                logCodecFailure(CWCWL("解码"), error)
                 requestKeyframe()
             }
         }
@@ -256,7 +256,7 @@ final class NinebotOutput {
                         lastReply = now
                         if kcp == nil {
                             kcp = try NinebotKCPVideo(socket: video, conversation: reply.conversation)
-                            onLog(CWL("九号 7 寸已协商 KCP 会话号：{1}", [String(describing: reply.conversation)]))
+                            onLog(CWCWL("九号 7 寸已协商 KCP 会话号：{1}", [String(describing: reply.conversation)]))
                         }
                     } else if !sevenInch, let reply = NinebotH264Packetizer.heartbeatReplyCounter(response) {
                         guard counter &- reply < 8 else { continue }
@@ -265,7 +265,7 @@ final class NinebotOutput {
                                   sentAt > (lastReply ?? -.infinity),
                                   now - sentAt < Self.jpegReplyTimeout else { continue }
                             if lastReply == nil {
-                                onLog(CWL("九号 4.3 寸收到 RTCP 回应 #{1}", [String(describing: reply)]))
+                                onLog(CWCWL("九号 4.3 寸收到 RTCP 回应 #{1}", [String(describing: reply)]))
                             }
                             lastReply = sentAt
                         } else {
@@ -275,35 +275,35 @@ final class NinebotOutput {
                 }
                 if usesJPEG {
                     guard let lastReply else {
-                        if now - origin >= Self.jpegReplyTimeout { report(CWL("未收到仪表回应，请检查 Wi-Fi 和仪表 IP。")) }
+                        if now - origin >= Self.jpegReplyTimeout { report(CWCWL("未收到仪表回应，请检查 Wi-Fi 和仪表 IP。")) }
                         return
                     }
                     guard now - lastReply < Self.jpegReplyTimeout else {
-                        let message = CWL("仪表已停止回应，4.3 寸投屏已结束。")
+                        let message = CWCWL("仪表已停止回应，4.3 寸投屏已结束。")
                         onLog(message)
                         report(message)
                         close()
                         return
                     }
                     if !jpegSendScheduled { try sendJPEGFrame(to: video, at: now) }
-                    report(sentPicture ? CWL("仪表已回应。手机已发送画面，仪表显示状态未知。") : CWL("仪表已回应，等待发送画面…"))
+                    report(sentPicture ? CWCWL("仪表已回应。手机已发送画面，仪表显示状态未知。") : CWCWL("仪表已回应，等待发送画面…"))
                     return
                 }
                 if let lastReply, now - lastReply < 4 {
                     if sevenInch, !acknowledgedVideo {
-                        report(sentPicture ? CWL("等待仪表确认视频数据…") : CWL("仪表已回应，等待发送画面…"))
+                        report(sentPicture ? CWCWL("等待仪表确认视频数据…") : CWCWL("仪表已回应，等待发送画面…"))
                     } else {
-                        report(sevenInch ? CWL("仪表已确认收到数据，正在发送画面") :
-                               sentPicture ? CWL("仪表已回应，正在发送画面") : CWL("仪表已回应，等待发送画面…"))
+                        report(sevenInch ? CWCWL("仪表已确认收到数据，正在发送画面") :
+                               sentPicture ? CWCWL("仪表已回应，正在发送画面") : CWCWL("仪表已回应，等待发送画面…"))
                     }
                 } else if now - origin > 4 {
-                    report(CWL("未收到仪表回应，请检查 Wi-Fi 和仪表 IP。"))
+                    report(CWCWL("未收到仪表回应，请检查 Wi-Fi 和仪表 IP。"))
                 }
                 if sevenInch {
                     guard let kcp else { return }
                     if try kcp.poll(at: now), !acknowledgedVideo {
                         acknowledgedVideo = true
-                        onLog(CWL("九号 7 寸仪表已确认收到 KCP 视频数据"))
+                        onLog(CWCWL("九号 7 寸仪表已确认收到 KCP 视频数据"))
                     }
                     guard kcp.canAcceptFrame, now >= nextVideoFrame else { return }
                 }
@@ -370,7 +370,7 @@ final class NinebotOutput {
             let inputTime = pendingJPEGInputTime
             pendingJPEGInputTime = nil
             guard let jpeg = canvas.jpeg(latest, in: bounds, refresh: refresh) else {
-                logCodecFailure(CWL(" JPEG 编码"), ConfigurationError(CWL("无法生成九号 4.3 寸画面")))
+                logCodecFailure(CWCWL(" JPEG 编码"), ConfigurationError(CWCWL("无法生成九号 4.3 寸画面")))
                 return
             }
             jpegTimestamp = UInt32(truncatingIfNeeded: Self.unixMilliseconds)
@@ -391,16 +391,16 @@ final class NinebotOutput {
             if now - lastJPEGReport >= 5 {
                 lastJPEGReport = now
                 saveJPEGReport(status)
-                onLog(CWL("九号 4.3 寸 JPEG：已发送 {1} 帧，发送丢弃 {2} 帧，当前 {3} 字节", [String(describing: jpegFramesSent), String(describing: jpegFramesDropped), String(describing: jpeg.count)]))
+                onLog(CWCWL("九号 4.3 寸 JPEG：已发送 {1} 帧，发送丢弃 {2} 帧，当前 {3} 字节", [String(describing: jpegFramesSent), String(describing: jpegFramesDropped), String(describing: jpeg.count)]))
             }
         }
 
         private func saveJPEGReport(_ state: String) {
             let time = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .medium)
-            let counts = CWL("手机已发送 {1} 帧，丢弃 {2} 帧。", [String(jpegFramesSent), String(jpegFramesDropped)])
+            let counts = CWCWL("手机已发送 {1} 帧，丢弃 {2} 帧。", [String(jpegFramesSent), String(jpegFramesDropped)])
             var lines = [time, state, counts]
             if let lastJPEGDeliveryMS {
-                lines.append(CWL("最近新画面：手机收到至发出 {1} ms", [String(lastJPEGDeliveryMS)]))
+                lines.append(CWCWL("最近新画面：手机收到至发出 {1} ms", [String(lastJPEGDeliveryMS)]))
             }
             UserDefaults.standard.set(lines.joined(separator: "\n"), forKey: NinebotOutput.reportKey)
         }
@@ -434,7 +434,7 @@ final class NinebotOutput {
                 encoder?.invalidate()
                 encoder = nil
                 lock.withLock { encoded = nil }
-                logCodecFailure(CWL("编码"), error)
+                logCodecFailure(CWCWL("编码"), error)
                 return nil
             }
         }
@@ -447,7 +447,7 @@ final class NinebotOutput {
 
         private func logCodecFailure(_ stage: String, _ error: Error) {
             let now = ProcessInfo.processInfo.systemUptime
-            if now - lastCodecFailure > 4 { onLog(CWL("九号{1}恢复：{2}", [String(describing: stage), String(describing: error.localizedDescription)])) }
+            if now - lastCodecFailure > 4 { onLog(CWCWL("九号{1}恢复：{2}", [String(describing: stage), String(describing: error.localizedDescription)])) }
             lastCodecFailure = now
         }
 
@@ -462,7 +462,7 @@ final class NinebotOutput {
         }
 
         private func fail(_ error: Error) {
-            let message = CWL("九号输出失败：{1}", [String(describing: error.localizedDescription)])
+            let message = CWCWL("九号输出失败：{1}", [String(describing: error.localizedDescription)])
             onLog(message)
             report(message)
             close()

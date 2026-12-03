@@ -7,9 +7,9 @@ public enum CWAdvertisementError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .unsupportedManufacturer: return CWL("不是支持的九号蓝牙广播")
-        case .malformed: return CWL("九号蓝牙广播格式不完整")
-        case .checksumMismatch: return CWL("九号蓝牙广播校验失败")
+        case .unsupportedManufacturer: return CWCWL("不是支持的九号蓝牙广播")
+        case .malformed: return CWCWL("九号蓝牙广播格式不完整")
+        case .checksumMismatch: return CWCWL("九号蓝牙广播校验失败")
         }
     }
 }

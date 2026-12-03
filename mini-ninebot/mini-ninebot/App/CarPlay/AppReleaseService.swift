@@ -95,14 +95,14 @@ enum ReleaseError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missing: return CWL("GitHub 暂无公开版本。")
-        case .missingMetadata: return CWL("当前公开版本尚未提供 ios-update.json，请在 GitHub 查看发布记录。")
-        case .invalid: return CWL("版本信息无效，请查看 GitHub 发布记录。")
+        case .missing: return CWCWL("GitHub 暂无公开版本。")
+        case .missingMetadata: return CWCWL("当前公开版本尚未提供 ios-update.json，请在 GitHub 查看发布记录。")
+        case .invalid: return CWCWL("版本信息无效，请查看 GitHub 发布记录。")
         case .response(let status) where status == 403 || status == 429:
-            return CWL("GitHub 暂时限制了请求，请稍后重试。")
-        case .response(let status): return CWL("服务器返回 {1}，请稍后重试。", [String(describing: status)])
-        case .checksum: return CWL("文件校验失败，请重新下载。")
-        case .fileSize: return CWL("下载文件大小异常，请重新下载。")
+            return CWCWL("GitHub 暂时限制了请求，请稍后重试。")
+        case .response(let status): return CWCWL("服务器返回 {1}，请稍后重试。", [String(describing: status)])
+        case .checksum: return CWCWL("文件校验失败，请重新下载。")
+        case .fileSize: return CWCWL("下载文件大小异常，请重新下载。")
         }
     }
 }
