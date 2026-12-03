@@ -34,7 +34,7 @@
 	<key>NSSiriUsageDescription</key>
 	<string>用于通过 Siri 和快捷指令刷新车况、查询电量、查询位置、寻车铃、开座桶、上电和熄火。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>用于记录骑行轨迹、实时速度和加速 G 值。</string>
+	<string>NinePlus 使用定位作为仪表数据源之一，并在投屏时保持后台运行。</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
@@ -84,5 +84,9 @@
 	<string>NinePlus 需要使用麦克风，将语音传回车机。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>NinePlus 使用相机读取仪表的配对二维码。</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>NinePlus 在后台投屏时继续获取定位数据。</string>
+	<key>NSMotionUsageDescription</key>
+	<string>NinePlus 使用运动传感器做姿态与加减速融合。</string>
 </dict>
 </plist>

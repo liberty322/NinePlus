@@ -19,7 +19,7 @@ import AVFoundation
 /// stopped this player, and the app was suspended ~10 s later. `CarPlayAudio` now checks
 /// `holdsAudioSession` before deactivating, and a watchdog restarts the player if anything
 /// else stops it.
-final class BackgroundKeepAlive {
+final class CWBackgroundKeepAlive {
     private var player: AVAudioPlayer?
     private var observers: [NSObjectProtocol] = []
     private var watchdog: Timer?

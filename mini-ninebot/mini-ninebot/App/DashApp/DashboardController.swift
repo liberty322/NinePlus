@@ -1,0 +1,3100 @@
+// Copyright (c) 2026 Fancy (zyfzsi) <https://github.com/zyfzsi/NinebotDash>
+// SPDX-License-Identifier: GPL-3.0-only
+// Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
+
+#if os(iOS)
+import CoreGraphics
+import Darwin
+import Foundation
+import Network
+import SwiftUI
+import UIKit
+
+#if canImport(NinebotDashCore)
+import NinebotDashCore
+#endif
+
+/// Isolated 30 FPS preview frame store so updating the rendered CGImage only invalidates
+/// the preview canvas instead of re-evaluating the entire ContentView & log list every 33 ms.
+@MainActor
+final class DashboardPreviewStore: ObservableObject {
+    @Published var image: CGImage?
+}
+
+/// Dedicated non-MainActor offscreen rendering & streaming loop so lock-screen/background
+/// frames keep running smoothly with clean actor isolation.
+private final class RenderPipeline {
+    private let queue = DispatchQueue(label: "NinebotDash.render", qos: .userInitiated)
+    private let lock = NSLock()
+
+    private let renderer = DashboardRenderer()
+    private let simulator = DemoRideSimulator()
+    private let displayAnimator = DisplayTelemetryAnimator()
+    private let frameGate = DashboardFrameGate(idleKeepaliveInterval: 0.5)
+    private let batteryResolver = BatteryTelemetryResolver()
+    private let streamer: NinebotStreamer
+    private let previewServer: HTTPPreviewServer
+    private let sensorProvider: LocationMotionProvider
+    private let bleClient: NinebotBLETelemetryClient
+    private let externalControllerClient: ExternalControllerBLEClient
+    private let smartBMSClient: SmartBMSBLEClient
+    private let bleTransport: CoreBluetoothTransport
+    private let navEngine: CyclingNavigationEngine
+    private let tileProcessor: DarkMapTileProcessor
+    /// Amap weather + rain alert (Spec §5.2); reuses the rider's navigation Amap Key.
+    private let weatherService = AmapWeatherService(client: AmapWebServiceClient())
+    /// Demo-mode rain alert anchor so the shared banner can be previewed without a Key.
+    private var demoWeatherSinceSec: Double = 0
+
+    private var theme: DashboardTheme = .cyberSport
+    private var dashboardModel: NinebotDashboardModel = .fiveInch
+    private var demoMode: Bool = false
+    private var demoNavigationEnabled: Bool = false
+    private var demoTirePressureEnabled: Bool = true
+    private var ninebotRangeMode: NinebotRangeMode = .standard
+    private var preferBLE: Bool = true
+    private var controllerConfig: ExternalControllerConfig = .default
+    private var bmsConfig: BMSConfig = .default
+    private var maxScaleKmh: Double = 80
+    private var streaming: Bool = false
+    private var antiPreemptKeepalive: Bool = false
+    private var appForeground: Bool = true
+    private var targetIP: String = "192.168.1.1"
+    private var batteryLevel: Double = 0.85
+    private var isCharging: Bool = false
+    private var batterySettings: BatterySettingsConfig = .default
+    private var xiaohaReading: XiaohaBatteryReading?
+    private var amapKey: String = ""
+    private var darkMapBackdropEnabled: Bool = true
+    private var navSimpleModeEnabled: Bool = false
+    private var weatherAlertEnabled: Bool = true
+    private var bleSpeedHistory: [Double] = []
+    private var lastBLEHistoryAt: Double = 0
+
+    private var timer: DispatchSourceTimer?
+    private var configuredFps: Int = 15
+    private var isTimerPaused: Bool = false
+    private var lastTickUptime: Double = ProcessInfo.processInfo.systemUptime
+    private var lastHTTPPreviewEncodeUptime: Double = 0
+    private var lastHTTPStatusUpdateUptime: Double = 0
+    private var cachedLocalIP: String = LocalNetworkAddress.preferredIPv4()
+    private var lastLocalIPRefreshUptime: Double = 0
+    private var lastReportedSource: TelemetrySource?
+    private var lastReportedBattery: ResolvedBatteryState?
+    private var lastReportedNavUptime: Double = 0
+    private var lastReportedNavStatus: NavigationStatus?
+    private var lastBLEDiagLogUptime: Double = 0
+    private var lastNinebotYieldMode: Bool = false
+    private var loggedXiaohaBgHold: Bool = false
+
+    private var pendingPreviewImage: CGImage?
+    private var isDeliveringPreview: Bool = false
+
+    var onPreviewImage: (@MainActor (CGImage) -> Void)?
+    var onTelemetrySourceChanged: ((TelemetrySource) -> Void)?
+    var onResolvedBatteryChanged: ((ResolvedBatteryState) -> Void)?
+    var onNavigationHUDChanged: ((NavigationHUDState) -> Void)?
+    var onNavigationArrived: ((String) -> Void)?
+    var onRequestReroute: ((NavigationGeoPoint) -> Void)?
+    var onDiagnosticLog: ((String, String) -> Void)?
+
+    init(
+        streamer: NinebotStreamer,
+        previewServer: HTTPPreviewServer,
+        sensorProvider: LocationMotionProvider,
+        bleClient: NinebotBLETelemetryClient,
+        externalControllerClient: ExternalControllerBLEClient,
+        smartBMSClient: SmartBMSBLEClient,
+        bleTransport: CoreBluetoothTransport,
+        navEngine: CyclingNavigationEngine,
+        tileProcessor: DarkMapTileProcessor
+    ) {
+        self.streamer = streamer
+        self.previewServer = previewServer
+        self.sensorProvider = sensorProvider
+        self.bleClient = bleClient
+        self.externalControllerClient = externalControllerClient
+        self.smartBMSClient = smartBMSClient
+        self.bleTransport = bleTransport
+        self.navEngine = navEngine
+        self.tileProcessor = tileProcessor
+    }
+
+    func update(
+        theme: DashboardTheme? = nil,
+        dashboardModel: NinebotDashboardModel? = nil,
+        demoMode: Bool? = nil,
+        demoNavigationEnabled: Bool? = nil,
+        demoTirePressureEnabled: Bool? = nil,
+        ninebotRangeMode: NinebotRangeMode? = nil,
+        preferBLE: Bool? = nil,
+        controllerConfig: ExternalControllerConfig? = nil,
+        bmsConfig: BMSConfig? = nil,
+        maxScaleKmh: Double? = nil,
+        streaming: Bool? = nil,
+        antiPreemptKeepalive: Bool? = nil,
+        appForeground: Bool? = nil,
+        targetIP: String? = nil,
+        batteryLevel: Double? = nil,
+        isCharging: Bool? = nil,
+        batterySettings: BatterySettingsConfig? = nil,
+        xiaohaReading: XiaohaBatteryReading? = nil,
+        clearXiaohaReading: Bool = false,
+        amapKey: String? = nil,
+        darkMapBackdropEnabled: Bool? = nil,
+        navSimpleModeEnabled: Bool? = nil,
+        weatherAlertEnabled: Bool? = nil
+    ) {
+        lock.withLock {
+            if let theme { self.theme = theme }
+            if let dashboardModel { self.dashboardModel = dashboardModel }
+            if let demoMode { self.demoMode = demoMode }
+            if let demoNavigationEnabled { self.demoNavigationEnabled = demoNavigationEnabled }
+            if let demoTirePressureEnabled { self.demoTirePressureEnabled = demoTirePressureEnabled }
+            if let ninebotRangeMode { self.ninebotRangeMode = ninebotRangeMode }
+            if let preferBLE { self.preferBLE = preferBLE }
+            if let controllerConfig { self.controllerConfig = controllerConfig }
+            if let bmsConfig { self.bmsConfig = bmsConfig }
+            if let maxScaleKmh { self.maxScaleKmh = maxScaleKmh }
+            if let streaming { self.streaming = streaming }
+            if let antiPreemptKeepalive { self.antiPreemptKeepalive = antiPreemptKeepalive }
+            if let appForeground { self.appForeground = appForeground }
+            if let targetIP { self.targetIP = targetIP }
+            if let batteryLevel { self.batteryLevel = batteryLevel }
+            if let isCharging { self.isCharging = isCharging }
+            if let batterySettings { self.batterySettings = batterySettings }
+            if clearXiaohaReading {
+                self.xiaohaReading = nil
+            } else if let xiaohaReading {
+                self.xiaohaReading = xiaohaReading
+            }
+            if let amapKey { self.amapKey = amapKey }
+            if let darkMapBackdropEnabled { self.darkMapBackdropEnabled = darkMapBackdropEnabled }
+            if let navSimpleModeEnabled { self.navSimpleModeEnabled = navSimpleModeEnabled }
+            if let weatherAlertEnabled { self.weatherAlertEnabled = weatherAlertEnabled }
+        }
+        if weatherAlertEnabled == false {
+            weatherService.clear()
+        }
+    }
+
+    func resetBatteryEstimator() {
+        queue.async { [weak self] in
+            self?.batteryResolver.resetEstimator()
+        }
+    }
+
+    func resetSimulator() {
+        queue.async { [weak self] in
+            self?.simulator.reset()
+            self?.displayAnimator.reset()
+            self?.frameGate.reset()
+            self?.bleSpeedHistory.removeAll()
+        }
+    }
+
+    func resetFrameGate() {
+        queue.async { [weak self] in
+            self?.frameGate.reset()
+        }
+    }
+
+    func startTimer(fps: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.configuredFps = max(12, min(60, fps))
+            self.rebuildTimerOnQueue()
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        queue.async { [weak self] in
+            guard let self, self.isTimerPaused != paused else { return }
+            self.isTimerPaused = paused
+            self.rebuildTimerOnQueue()
+        }
+    }
+
+    private func rebuildTimerOnQueue() {
+        timer?.cancel()
+        timer = nil
+        guard !isTimerPaused else { return }
+
+        lastTickUptime = ProcessInfo.processInfo.systemUptime
+        // Exact nanosecond cadence avoids integer-ms truncation drift (e.g. 33 ms -> 30.3+ FPS)
+        // that can gradually build up a decode queue on the Ninebot 5-inch TFT receiver.
+        let intervalNs = Int((1_000_000_000.0 / Double(configuredFps)).rounded())
+        let timerLeeway: DispatchTimeInterval = configuredFps >= 60 ? .microseconds(500) : .milliseconds(2)
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now(), repeating: .nanoseconds(intervalNs), leeway: timerLeeway)
+        t.setEventHandler(handler: { [weak self] in
+            self?.tickOnQueue()
+        })
+        timer = t
+        t.resume()
+    }
+
+    private func tickOnQueue() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = now - lastTickUptime
+        lastTickUptime = now
+
+        var curWeatherAlert = true
+        let (curTheme, curModel, curDemo, curDemoNav, curDemoTire, curRangeMode, curPreferBLE, curCtrlCfg, curBmsCfg, curMaxScale, curStreaming, curAntiPreempt, curForeground, curTarget, curBat, curChg, curBatCfg, curXiaoha, curAmapKey, curDarkMap, curSimpleNav) = lock.withLock {
+            curWeatherAlert = weatherAlertEnabled
+            return (theme, dashboardModel, demoMode, demoNavigationEnabled, demoTirePressureEnabled, ninebotRangeMode, preferBLE, controllerConfig, bmsConfig, maxScaleKmh, streaming, antiPreemptKeepalive, appForeground, targetIP, batteryLevel, isCharging, batterySettings, xiaohaReading, amapKey, darkMapBackdropEnabled, navSimpleModeEnabled)
+        }
+        let hasHTTPStream = previewServer.hasActiveStreamClients
+        if !curForeground && !curStreaming && !hasHTTPStream {
+            return
+        }
+        let stats = streamer.stats
+
+        var snap: TelemetrySnapshot
+        var rawBLESpeedForDiag: Double?
+        var compensatedSpeedForDiag: Double?
+        var diagRawGpsKmh: Double = 0
+        var diagForwardAccelMps2: Double = 0
+        var bleSpeedAgeSec: TimeInterval?
+        var activeDirectSpeedHz: Double = 0
+        var sourceSwitchReason: String?
+        let resolvedBat: ResolvedBatteryState
+
+        if curDemo {
+            if lastNinebotYieldMode {
+                lastNinebotYieldMode = false
+                bleClient.setExternalControllerYieldMode(false)
+            }
+            snap = simulator.advance(
+                dt: dt,
+                dashboardConnected: stats.isConnected,
+                batteryLevel: curBat >= 0 ? curBat : 0.85,
+                navSimpleMode: curSimpleNav,
+                includeNavigation: curDemoNav,
+                includeTirePressure: curDemoTire
+            )
+            snap.maxScaleKmh = curMaxScale
+            snap.isCharging = curChg
+            resolvedBat = batteryResolver.resolve(
+                isDemoMode: true,
+                demoPercent: snap.vehicleBatteryPercent,
+                demoVoltage: snap.vehicleBatteryVoltage,
+                bleConnected: false,
+                bleBatteryPercent: nil,
+                bleVoltageVolts: nil,
+                blePowerWatts: nil,
+                xiaohaReading: nil,
+                config: curBatCfg,
+                uptime: now
+            )
+            sourceSwitchReason = "已进入模拟骑行模式"
+        } else {
+            let baseSnap = sensorProvider.currentSnapshot(
+                dashboardConnected: stats.isConnected,
+                maxScaleKmh: curMaxScale,
+                batteryLevel: curBat,
+                isCharging: curChg
+            )
+            let bleConnected = bleClient.state.isConnected
+            let ble = bleClient.telemetry
+            let ctrlConnected = externalControllerClient.state.isConnected
+            let ctrl = externalControllerClient.telemetry
+            let bmsStateSnapshot = smartBMSClient.state
+            let bmsConnected = bmsStateSnapshot.isConnected
+            let bmsTel = smartBMSClient.telemetry
+            let bmsPowerFallback: Double? = (curBmsCfg.enabled && curBmsCfg.usePowerFallbackWhenNoVehicleOrController && bmsConnected)
+                ? bmsTel.dischargePowerWatts
+                : nil
+
+            var ctrlImuDeltaKmh: Double = 0
+            if curCtrlCfg.enabled && curCtrlCfg.useControllerSpeed && ctrlConnected {
+                let rawAge = ctrl.lastSpeedUpdatedUptime.map { max(0, now - $0) } ?? 0
+                let leadWindow = min(1.0, TelemetrySourceArbiter.defaultControllerBaseLagSec + min(rawAge, 0.45))
+                let lead = sensorProvider.controllerLeadDiagnostics(windowSec: leadWindow, nowUptime: now)
+                diagRawGpsKmh = lead.rawGpsSpeedKmh
+                diagForwardAccelMps2 = lead.forwardAccelMps2
+                if curCtrlCfg.imuLeadCompensationEnabled {
+                    ctrlImuDeltaKmh = lead.imuDeltaKmh
+                }
+            }
+
+            let arb = TelemetrySourceArbiter.merge(
+                baseGpsSnapshot: baseSnap,
+                nowUptime: now,
+                preferNinebotBLE: curPreferBLE,
+                ninebotConnected: bleConnected,
+                ninebotTelemetry: ble,
+                ninebotSpeedHz: bleClient.speedPollHz,
+                ninebotRangeMode: curRangeMode,
+                controllerEnabled: curCtrlCfg.enabled,
+                useControllerSpeed: curCtrlCfg.useControllerSpeed,
+                controllerConnected: ctrlConnected,
+                controllerTelemetry: ctrl,
+                controllerSpeedHz: externalControllerClient.speedPollHz,
+                controllerImuDeltaKmh: ctrlImuDeltaKmh,
+                bmsPowerFallbackWatts: bmsPowerFallback,
+                bmsPeakPowerWatts: bmsPowerFallback != nil ? bmsTel.peakPowerWatts : 0,
+                bmsPeakRegenWatts: bmsPowerFallback != nil ? bmsTel.peakRegenWatts : 0,
+                speedHistory: &bleSpeedHistory,
+                lastHistoryUptime: &lastBLEHistoryAt
+            )
+            snap = arb.snapshot
+            rawBLESpeedForDiag = arb.rawDirectSpeedForDiag
+            compensatedSpeedForDiag = arb.compensatedDirectSpeedForDiag
+            bleSpeedAgeSec = arb.directSpeedAgeSec
+            activeDirectSpeedHz = arb.activeDirectSpeedHz
+            sourceSwitchReason = arb.sourceSwitchReason
+
+            if arb.controllerOwnsSpeedAndPower != lastNinebotYieldMode {
+                lastNinebotYieldMode = arb.controllerOwnsSpeedAndPower
+                bleClient.setExternalControllerYieldMode(arb.controllerOwnsSpeedAndPower)
+            }
+
+            let allowXiaohaBgHold = curStreaming && !curForeground && bleTransport.isXiaohaBackgroundScanRestricted
+            let bmsDevName: String? = {
+                if case .connected(let name) = bmsStateSnapshot { return name }
+                return curBmsCfg.deviceNameHint.isEmpty ? nil : curBmsCfg.deviceNameHint
+            }()
+            resolvedBat = batteryResolver.resolve(
+                isDemoMode: false,
+                demoPercent: nil,
+                demoVoltage: nil,
+                bleConnected: arb.effectiveBleConnectedForBattery,
+                bleBatteryPercent: arb.effectiveBleBatteryPercent,
+                bleVoltageVolts: arb.effectiveBleVoltageVolts,
+                blePowerWatts: arb.effectiveBlePowerWatts,
+                xiaohaReading: curXiaoha,
+                config: curBatCfg,
+                uptime: now,
+                allowStaleXiaohaHold: allowXiaohaBgHold,
+                bmsEnabled: curBmsCfg.enabled,
+                bmsConnected: bmsConnected,
+                bmsTelemetry: bmsTel,
+                bmsDeviceName: bmsDevName
+            )
+            if allowXiaohaBgHold,
+               resolvedBat.sourceKind == .xiaohaBLE,
+               let age = resolvedBat.xiaohaAgeSec,
+               age > batteryResolver.xiaohaStaleTimeoutSec {
+                if !loggedXiaohaBgHold {
+                    loggedXiaohaBgHold = true
+                    let pctText = resolvedBat.percent.map { "\($0)%" } ?? "--"
+                    onDiagnosticLog?("小哈广播无 Service UUID，锁屏期间保持最近电量 \(pctText)（最长 30 分钟，解锁/回到前台自动刷新）", "BAT")
+                }
+            } else if curForeground || (resolvedBat.xiaohaAgeSec ?? 0) <= batteryResolver.xiaohaStaleTimeoutSec {
+                loggedXiaohaBgHold = false
+            }
+        }
+
+        snap.vehicleBatteryPercent = resolvedBat.percent
+        snap.vehicleBatteryVoltage = resolvedBat.voltageVolts
+        snap.batterySourceKind = resolvedBat.sourceKind
+        snap.batteryNominalVoltage = resolvedBat.nominalVoltage
+        snap.batteryIsEstimated = resolvedBat.isEstimated
+
+        // Notify UI only when meaningful battery telemetry changes (ignore sub-second Xiaoha age churn)
+        let batSignatureChanged: Bool
+        if let prev = lastReportedBattery {
+            let prevV = prev.voltageVolts.map { Int(($0 * 10.0).rounded()) }
+            let curV = resolvedBat.voltageVolts.map { Int(($0 * 10.0).rounded()) }
+            batSignatureChanged = prev.percent != resolvedBat.percent
+                || prevV != curV
+                || prev.sourceKind != resolvedBat.sourceKind
+                || prev.nominalVoltage != resolvedBat.nominalVoltage
+                || prev.isEstimated != resolvedBat.isEstimated
+                || prev.xiaohaDeviceName != resolvedBat.xiaohaDeviceName
+                || prev.bmsDeviceName != resolvedBat.bmsDeviceName
+                || prev.bmsProtocolLabel != resolvedBat.bmsProtocolLabel
+        } else {
+            batSignatureChanged = true
+        }
+        if batSignatureChanged {
+            lastReportedBattery = resolvedBat
+            onResolvedBatteryChanged?(resolvedBat)
+        }
+
+        if lastReportedSource != snap.telemetrySource {
+            let prev = lastReportedSource
+            lastReportedSource = snap.telemetrySource
+            onTelemetrySourceChanged?(snap.telemetrySource)
+            if prev != nil, let reason = sourceSwitchReason {
+                onDiagnosticLog?(reason, "BLE")
+            }
+        }
+
+        // BLE uses ultra-low-latency 25 ms first-order tracking; GPS+IMU keeps smooth anti-jump spring.
+        snap = displayAnimator.step(target: snap, dt: dt)
+
+        // Inject live Amap cycling navigation state + dark street map backdrop ONLY outside Demo mode
+        // (Demo mode and live guidance are strictly mutually exclusive).
+        if !curDemo {
+            let liveCoord = sensorProvider.latestCoordinate
+            let wgsPt = liveCoord.map { NavigationGeoPoint(latitude: $0.latitude, longitude: $0.longitude) }
+            let tileQueryGcj = wgsPt.map { GeoCoordMath.wgs84ToGcj02($0) } ?? navEngine.currentRoute?.origin
+            var tileAlign: NavigationTileAlignment?
+            let navStatusNow = navEngine.currentStatus
+            let navSessionActive = navStatusNow == .planning
+                || navStatusNow == .navigating
+                || navStatusNow == .rerouting
+            if curTheme.capabilities.usesMapBackdrop, navSessionActive, !curSimpleNav, curDarkMap, let tileGcj = tileQueryGcj, !curAmapKey.isEmpty {
+                let tile = tileProcessor.resolveTile(
+                    for: tileGcj,
+                    apiKey: curAmapKey,
+                    enabled: curDarkMap,
+                    uptime: now
+                )
+                renderer.setDynamicMapBackdrop(tile?.image)
+                if let tile {
+                    tileAlign = NavigationTileAlignment(
+                        zoom: tile.cell.zoom,
+                        centerWorldPx: tile.cell.centerWorldPx,
+                        token: tile.token
+                    )
+                }
+            } else {
+                renderer.setDynamicMapBackdrop(nil)
+            }
+            let navOut = navEngine.update(
+                wgs84Point: wgsPt,
+                gpsAccuracyMeters: liveCoord?.accuracyMeters ?? snap.gpsAccuracyMeters,
+                headingDegrees: liveCoord?.courseDegrees ?? snap.headingDegrees,
+                speedKmh: snap.speedKmh,
+                uptime: now,
+                tileAlignment: tileAlign,
+                fixUptime: liveCoord?.fixUptime,
+                simpleMode: curSimpleNav
+            )
+            if navOut.hudState.status == .arrived {
+                let arrivedDestination = navOut.hudState.destinationName
+                let travelMode = navOut.hudState.travelMode
+                navEngine.stopNavigation()
+                tileProcessor.clearCache()
+                renderer.setDynamicMapBackdrop(nil)
+                let idleHud = NavigationHUDState(travelMode: travelMode)
+                snap.navigation = idleHud
+                lastReportedNavStatus = .idle
+                lastReportedNavUptime = now
+                frameGate.reset()
+                onNavigationArrived?(arrivedDestination)
+            } else {
+                snap.navigation = navOut.hudState
+                if navOut.shouldRequestReroute, let gcj = navOut.currentGcj02 {
+                    onRequestReroute?(gcj)
+                }
+                if lastReportedNavStatus != navOut.hudState.status || (now - lastReportedNavUptime) >= 0.6 {
+                    lastReportedNavStatus = navOut.hudState.status
+                    lastReportedNavUptime = now
+                    onNavigationHUDChanged?(navOut.hudState)
+                }
+            }
+
+            // Amap weather + rain alert (Spec §5.2): background refresh every 15 min, same Key as navigation.
+            let weatherGcj = wgsPt.map { GeoCoordMath.wgs84ToGcj02($0) }
+            if !curAmapKey.isEmpty && curWeatherAlert {
+                if let gcj = weatherGcj, weatherService.needsRefresh(key: curAmapKey, gcj02: gcj, uptimeSec: now) {
+                    weatherService.markAttempt(key: curAmapKey, uptimeSec: now)
+                    let svc = weatherService
+                    let key = curAmapKey
+                    Task.detached(priority: .utility) {
+                        await svc.refresh(key: key, gcj02: gcj)
+                    }
+                }
+                snap.weather = weatherService.current
+            } else if weatherService.current.hasData || weatherService.current.rainAlert != 0 {
+                weatherService.clear()
+            }
+            demoWeatherSinceSec = 0
+        } else if curWeatherAlert {
+            // Simulated ride: sample banner only while the rain alert switch is on.
+            renderer.setDynamicMapBackdrop(nil)
+            if demoWeatherSinceSec <= 0 {
+                demoWeatherSinceSec = snap.timestamp.timeIntervalSinceReferenceDate
+            }
+            snap.weather = WeatherReading(
+                conditionText: "多云",
+                temperatureC: 18,
+                rainAlert: WeatherReading.alertRainLater,
+                alertText: "今天白天有小雨 · 记得带雨具",
+                alertSinceSec: demoWeatherSinceSec
+            )
+        } else {
+            renderer.setDynamicMapBackdrop(nil)
+            demoWeatherSinceSec = 0
+        }
+
+        let isExtCtrlDiag = snap.telemetrySource == .externalController
+        let diagInterval: Double = isExtCtrlDiag ? 1.0 : 5.0
+        let diagActiveMotion = (rawBLESpeedForDiag ?? 0) >= 0.5
+            || snap.speedKmh >= 0.5
+            || (isExtCtrlDiag && abs(snap.vehiclePowerWatts ?? 0) >= 100.0)
+        if let rawBLE = rawBLESpeedForDiag,
+           now - lastBLEDiagLogUptime >= diagInterval,
+           diagActiveMotion {
+            lastBLEDiagLogUptime = now
+            let hz = activeDirectSpeedHz
+            let ageMs = (bleSpeedAgeSec ?? 0) * 1000.0
+            let pwrStr = TelemetrySnapshot.formatPower(snap.vehiclePowerWatts, compact: true)
+            if isExtCtrlDiag {
+                let comp = compensatedSpeedForDiag ?? rawBLE
+                let msg = String(
+                    format: "外控 实时遥测：原始=%.1f -> 补偿=%.1f | 仪表=%.1f km/h | GPS=%.1f aFwd=%+.2fm/s² | 刷新=%.1fHz (%.0fms前) | 功率=%@",
+                    rawBLE, comp, snap.speedKmh, diagRawGpsKmh, diagForwardAccelMps2, hz, ageMs, pwrStr
+                )
+                onDiagnosticLog?(msg, "CTRL")
+            } else {
+                let msg = String(
+                    format: "BLE 实时遥测：原始=%.1f | 仪表=%.1f km/h | 车速刷新=%.1fHz (%.0fms前) | 功率=%@",
+                    rawBLE, snap.speedKmh, hz, ageMs, pwrStr
+                )
+                onDiagnosticLog?(msg, "BLE")
+            }
+        }
+
+        let httpJPEGInterval: Double = hasHTTPStream ? 0.065 : 1.0
+        let needHTTPJPEG = (now - lastHTTPPreviewEncodeUptime) >= httpJPEGInterval
+        let needHTTPStatus = (now - lastHTTPStatusUpdateUptime) >= 0.25
+        let shouldSendNinebot = curStreaming && frameGate.shouldSend(
+            snapshot: snap,
+            theme: curTheme,
+            uptime: now,
+            antiPreempt: curAntiPreempt || stats.portConflictDetected,
+            antiPreemptInterval: curModel.codec == .jpegUDP ? 0.30 : 0.20
+        )
+
+        if (needHTTPJPEG || needHTTPStatus) && (now - lastLocalIPRefreshUptime >= 5.0) {
+            lastLocalIPRefreshUptime = now
+            cachedLocalIP = LocalNetworkAddress.preferredIPv4()
+        }
+
+        let needRender = curForeground || needHTTPJPEG || shouldSendNinebot
+        var cgImage: CGImage?
+        if needRender {
+            guard let pb = renderer.renderPixelBuffer(
+                snapshot: snap,
+                theme: curTheme,
+                screenProfile: curModel.screenProfile
+            ) else { return }
+            if shouldSendNinebot {
+                streamer.submitFrame(pb)
+            }
+            if curForeground || needHTTPJPEG {
+                cgImage = renderer.makeCGImage(from: pb)
+            }
+            if curForeground, let cg = cgImage {
+                deliverPreviewImage(cg)
+            }
+        }
+
+        if needHTTPJPEG || needHTTPStatus {
+            let payload = PreviewStatusPayload(
+                theme: curTheme.rawValue,
+                demoMode: curDemo,
+                demoNavEnabled: curDemoNav,
+                demoTirePressureEnabled: curDemoTire,
+                speedKmh: snap.speedKmh,
+                maxSpeedKmh: snap.maxSpeedKmh,
+                tripDistanceKm: snap.tripDistanceKm,
+                leanAngleDeg: snap.leanAngleDeg,
+                vehiclePowerWatts: snap.vehiclePowerWatts,
+                vehicleBatteryPercent: snap.vehicleBatteryPercent,
+                vehicleBatteryVoltage: snap.vehicleBatteryVoltage,
+                batterySource: snap.batterySourceKind.rawValue,
+                batteryEstimated: snap.batteryIsEstimated,
+                vehicleRangeKm: snap.vehicleRangeKm,
+                frontTireBar: snap.tirePressure.frontPressureBar,
+                rearTireBar: snap.tirePressure.rearPressureBar,
+                frontTireTempC: snap.tirePressure.frontTemperatureC,
+                rearTireTempC: snap.tirePressure.rearTemperatureC,
+                bleConnected: snap.bleConnected,
+                telemetrySource: snap.telemetrySource.rawValue,
+                ninebotRunning: stats.isRunning,
+                ninebotConnected: stats.isConnected,
+                ninebotStatus: stats.isRunning ? stats.statusText : "未推流（HTTP 预览中）",
+                ninebotTargetIP: curTarget,
+                currentFps: stats.currentFps,
+                currentKbps: stats.currentKbps,
+                framesSent: stats.framesSent,
+                localIP: cachedLocalIP,
+                httpPort: previewServer.port
+            )
+
+            if needHTTPJPEG, let cg = cgImage, let jpg = renderer.encodeJPEG(from: cg, quality: 0.78) {
+                lastHTTPPreviewEncodeUptime = now
+                lastHTTPStatusUpdateUptime = now
+                previewServer.updateFrame(jpeg: jpg, status: payload)
+            } else if needHTTPStatus {
+                lastHTTPStatusUpdateUptime = now
+                previewServer.updateStatus(payload)
+            }
+        }
+    }
+
+    /// Latest-frame-wins MainActor preview delivery so slow UI frames never build up a stale backlog.
+    private func deliverPreviewImage(_ cg: CGImage) {
+        let shouldDispatch: Bool = lock.withLock {
+            pendingPreviewImage = cg
+            if isDeliveringPreview {
+                return false
+            }
+            isDeliveringPreview = true
+            return true
+        }
+        guard shouldDispatch else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let latest: CGImage? = self.lock.withLock {
+                defer {
+                    self.pendingPreviewImage = nil
+                    self.isDeliveringPreview = false
+                }
+                return self.pendingPreviewImage
+            }
+            if let latest {
+                self.onPreviewImage?(latest)
+            }
+        }
+    }
+}
+
+@MainActor
+final class DashboardController: ObservableObject {
+    @Published var selectedTheme: DashboardTheme = .cyberSport {
+        didSet {
+            UserDefaults.standard.set(selectedTheme.rawValue, forKey: "nd_theme")
+            pipeline.update(theme: selectedTheme)
+        }
+    }
+
+    /// User-starred themes (pinned to the front of the home strip, filterable in the gallery).
+    @Published private(set) var favoriteThemes: Set<DashboardTheme> = [] {
+        didSet {
+            guard oldValue != favoriteThemes else { return }
+            UserDefaults.standard.set(ThemeFavorites.encode(favoriteThemes), forKey: ThemeFavorites.storageKey)
+        }
+    }
+
+    func toggleFavorite(_ theme: DashboardTheme) {
+        favoriteThemes = ThemeFavorites.toggling(theme, in: favoriteThemes)
+    }
+
+    @Published var isDemoMode: Bool = false {
+        didSet {
+            UserDefaults.standard.set(isDemoMode, forKey: "nd_demo")
+            pipeline.update(demoMode: isDemoMode)
+            if isDemoMode && (isNavigationActive || activeDestinationPOI != nil) {
+                stopNavigation()
+            }
+        }
+    }
+
+    @Published var demoNavigationEnabled: Bool = false {
+        didSet {
+            guard oldValue != demoNavigationEnabled else { return }
+            pipeline.update(demoNavigationEnabled: demoNavigationEnabled)
+            appendLog("模拟导航路线演示：\(demoNavigationEnabled ? "已开启（触发动态组件挂载与布局重排）" : "已关闭（收起地图恢复巡航布局）")", category: "NAV")
+        }
+    }
+
+    @Published var demoTirePressureEnabled: Bool = true {
+        didSet {
+            guard oldValue != demoTirePressureEnabled else { return }
+            pipeline.update(demoTirePressureEnabled: demoTirePressureEnabled)
+            appendLog("模拟胎压胎温示例：\(demoTirePressureEnabled ? "已开启" : "已隐藏")", category: "BLE")
+        }
+    }
+
+    @Published var targetIP: String = "192.168.1.1" {
+        didSet {
+            UserDefaults.standard.set(targetIP, forKey: "nd_target_ip")
+            pipeline.update(targetIP: targetIP)
+        }
+    }
+
+    @Published var dashboardModel: NinebotDashboardModel = .fiveInch {
+        didSet {
+            guard oldValue != dashboardModel else { return }
+            UserDefaults.standard.set(dashboardModel.rawValue, forKey: "nd_dashboard_model")
+            pipeline.update(dashboardModel: dashboardModel)
+            if NinebotDashboardModel.isKnownDefaultIP(targetIP) && targetIP != dashboardModel.defaultIP {
+                targetIP = dashboardModel.defaultIP
+            }
+            if !dashboardModel.availableFpsOptions.contains(targetFps) {
+                let fallbackFps = dashboardModel.availableFpsOptions.last ?? 30
+                targetFps = fallbackFps
+            }
+            appendLog("仪表尺寸已切换为：\(dashboardModel.displayName)（\(dashboardModel.specSummary)）", category: "NINEBOT")
+            if dashboardModel.brand == .zeeho {
+                pendingAutoCastWiFiKey = nil
+                lastIdle5013Reachable = nil
+                bleTransport.stopScan()
+                if isBLEActive {
+                    bleClient.disconnect()
+                }
+            } else if !isStreamingToNinebot {
+                evaluateDashboardWiFiAutoTrigger(reason: "切换为九号仪表")
+            }
+            if isStreamingToNinebot {
+                let cleanedIP = targetIP.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cleanedIP.isEmpty || dashboardModel.brand == .zeeho {
+                    pipeline.resetFrameGate()
+                    streamer.start(targetIP: cleanedIP, model: dashboardModel, fps: targetFps)
+                }
+            }
+        }
+    }
+
+    @Published var httpPort: Int = 9888 {
+        didSet { UserDefaults.standard.set(httpPort, forKey: "nd_http_port") }
+    }
+
+    @Published var targetFps: Int = 15 {
+        didSet {
+            UserDefaults.standard.set(targetFps, forKey: "nd_fps")
+            pipeline.startTimer(fps: targetFps)
+            if isStreamingToNinebot {
+                streamer.updateFps(targetFps)
+            }
+        }
+    }
+
+    /// Rain alert banner (Amap weather, Spec §5.2). Off = no weather requests at all.
+    @Published var weatherAlertEnabled: Bool = true {
+        didSet {
+            UserDefaults.standard.set(weatherAlertEnabled, forKey: "nd_weather_alert")
+            pipeline.update(weatherAlertEnabled: weatherAlertEnabled)
+            appendLog("下雨天气提醒已\(weatherAlertEnabled ? "开启（每 15 分钟用定位查一次高德天气）" : "关闭（不再请求天气）")", category: "NAV")
+        }
+    }
+
+    @Published var imuFusionEnabled: Bool = true {
+        didSet {
+            UserDefaults.standard.set(imuFusionEnabled, forKey: "nd_imu_fusion")
+            sensorProvider.imuFusionEnabled = imuFusionEnabled
+            appendLog("IMU 惯导加速融合已\(imuFusionEnabled ? "开启（50Hz Smith Predictor）" : "关闭（纯直通 GPS）")", category: "GPS")
+        }
+    }
+
+    @Published var gpsLagCompensationSec: Double = 1.4 {
+        didSet {
+            UserDefaults.standard.set(gpsLagCompensationSec, forKey: "nd_gps_lag_comp")
+            sensorProvider.gpsInternalLagSeconds = gpsLagCompensationSec
+            appendLog(String(format: "GPS 内部延迟补偿已调整为 %.1f 秒", gpsLagCompensationSec), category: "GPS")
+        }
+    }
+
+    @Published var maxScaleKmh: Double = 80 {
+        didSet {
+            UserDefaults.standard.set(maxScaleKmh, forKey: "nd_max_scale")
+            pipeline.update(maxScaleKmh: maxScaleKmh)
+        }
+    }
+
+    @Published var keepAliveEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(keepAliveEnabled, forKey: "nd_keep_alive") }
+    }
+
+    @Published var antiPreemptKeepalive: Bool = false {
+        didSet {
+            UserDefaults.standard.set(antiPreemptKeepalive, forKey: "nd_anti_preempt")
+            pipeline.update(antiPreemptKeepalive: antiPreemptKeepalive)
+            appendLog("防官方投屏抢屏（5 FPS 持续刷新）：\(antiPreemptKeepalive ? "已开启" : "已关闭")", category: "NINEBOT")
+        }
+    }
+
+    @Published var preferBLETelemetry: Bool = true {
+        didSet {
+            UserDefaults.standard.set(preferBLETelemetry, forKey: "nd_prefer_ble")
+            pipeline.update(preferBLE: preferBLETelemetry)
+            appendLog("BLE 遥测优先级：\(preferBLETelemetry ? "BLE 优先（断连回退 GPS+IMU）" : "仅使用 GPS+IMU")", category: "BLE")
+        }
+    }
+
+    /// Persisted unlock flag: hides & disables BLE auto-cast and 0x23:0x71 auto-open-screen settings
+    /// until the user has completed at least one real BLE connection.
+    @Published var hasEverConnectedBLE: Bool = false
+
+    /// Switchable feature #1 (iOS): Auto-connect BLE & auto-start casting when dashboard Wi-Fi is detected (default OFF).
+    @Published var autoConnectAndCastOnDashboardWiFi: Bool = false {
+        didSet {
+            guard oldValue != autoConnectAndCastOnDashboardWiFi else { return }
+            UserDefaults.standard.set(autoConnectAndCastOnDashboardWiFi, forKey: "nd_auto_cast_on_dash_wifi")
+            appendLog("检测到仪表 Wi-Fi 自动连蓝牙并投屏：\(autoConnectAndCastOnDashboardWiFi ? "已开启" : "已关闭")", category: "NINEBOT")
+            if autoConnectAndCastOnDashboardWiFi && hasEverConnectedBLE {
+                userManuallyStoppedForWiFiKey = nil
+                stoppedByDashboardExitForWiFiKey = nil
+                confirmedPowerOffSinceDashboardExit = false
+                lastIdle5013Reachable = nil
+                autoTriggeredForWiFiKey = nil
+                lastBlockedAutoTriggerLogKey = nil
+                evaluateDashboardWiFiAutoTrigger(reason: "开启自动联动开关")
+            } else {
+                pendingAutoCastWiFiKey = nil
+            }
+        }
+    }
+
+    /// Opt-in experimental BLE TFT projection trigger (`0x23:0x71`, default OFF -> strictly read-only).
+    @Published var bleProjectionTriggerEnabled: Bool = false {
+        didSet {
+            guard oldValue != bleProjectionTriggerEnabled else { return }
+            UserDefaults.standard.set(bleProjectionTriggerEnabled, forKey: "nd_ble_tft_trigger")
+            let effective = hasEverConnectedBLE && bleProjectionTriggerEnabled
+            bleClient.configureTFTProjection(enabled: effective, mode: bleProjectionMode)
+            appendLog("BLE 直启 TFT 投屏（0x23:0x71 白名单）：\(effective ? "已开启（\(bleProjectionMode.shortName)）" : "已关闭（恢复 100% 严格只读）")", category: "BLE")
+            if effective && isStreamingToNinebot && bleState.isConnected {
+                bleClient.requestTFTProjectionStart(mode: bleProjectionMode, resetDashboardExit: true)
+            }
+        }
+    }
+
+    @Published var bleProjectionMode: NinebotTFTProjectionMode = .simpleNavi {
+        didSet {
+            guard oldValue != bleProjectionMode else { return }
+            UserDefaults.standard.set(bleProjectionMode.rawValue, forKey: "nd_ble_tft_mode")
+            bleClient.configureTFTProjection(enabled: hasEverConnectedBLE && bleProjectionTriggerEnabled, mode: bleProjectionMode)
+            appendLog("BLE 0x23:0x71 开屏模式切换为：\(bleProjectionMode.displayName)", category: "BLE")
+        }
+    }
+
+    @Published var isStreamingToNinebot: Bool = false
+    @Published var isPreviewServerRunning: Bool = false
+    @Published var activeHttpPort: UInt16 = 9888
+    @Published var localIP: String = LocalNetworkAddress.preferredIPv4()
+    @Published var detectedDashboardWiFi: DetectedDashboardWiFi?
+    @Published var streamStats = NinebotStreamStats()
+    @Published var activeTelemetrySource: TelemetrySource = .gpsIMU
+    @Published var logs: [String] = []
+    /// Privacy redaction for diagnostic log viewing & export (enabled by default so logs are safe to submit).
+    @Published var redactDiagnosticLogs: Bool = true {
+        didSet {
+            logStore.isRedactionEnabled = redactDiagnosticLogs
+            logs = logStore.allEntries(redacted: redactDiagnosticLogs)
+        }
+    }
+    @Published var showWelcomeNotice: Bool = false
+    @Published var isCheckingForUpdates: Bool = false
+    @Published var latestReleaseInfo: AppReleaseInfo?
+    @Published var isUpdateAvailable: Bool = false
+    @Published var updateBannerDismissed: Bool = false
+    @Published var updateStatusText: String = "尚未检测"
+
+    let previewStore = DashboardPreviewStore()
+
+    @Published var bleCredentials: NinebotBLECredentials?
+    @Published var vehicleProfile: NinebotVehicleProfile = .defaultTwoWheeler
+    @Published var bleState: NinebotBLEConnectionState = .disconnected
+    @Published var bleTelemetry = VehicleBLETelemetry()
+    @Published var tftProjectionState: NinebotTFTProjectionState = .idle
+    @Published var discoveredBLEDevices: [BLEDiscoveredDevice] = []
+
+    // Unified abstracted battery settings & live state
+    @Published var batterySettings: BatterySettingsConfig = .default
+    @Published var resolvedBattery = ResolvedBatteryState()
+    @Published var latestXiaohaReading: XiaohaBatteryReading?
+    @Published var discoveredXiaohaReadings: [XiaohaBatteryReading] = []
+
+    // Independent external motor controller (FarDriver / future Votol / VESC / Lingbo...)
+    @Published var externalControllerConfig: ExternalControllerConfig = .default
+    @Published var controllerState: ExternalControllerConnectionState = .disconnected
+    @Published var controllerTelemetry = ExternalControllerTelemetry()
+    @Published var discoveredControllerDevices: [BLEDiscoveredDevice] = []
+
+    // Independent Bluetooth Smart BMS (JK / JBD / ANT / Daly / TianPower / Yanyang)
+    @Published var bmsConfig: BMSConfig = .default
+    @Published var bmsState: BMSConnectionState = .disconnected
+    @Published var bmsTelemetry = BMSTelemetry()
+    @Published var discoveredBMSDevices: [BLEDiscoveredDevice] = []
+
+    // Amap cycling navigation state (user-provided Web Service key stored securely in Keychain)
+    @Published var amapKeyConfigured: Bool = false
+    @Published var amapKeyMasked: String = "(未配置)"
+    @Published var navTravelMode: NavigationTravelMode = .electrobike {
+        didSet {
+            UserDefaults.standard.set(navTravelMode.rawValue, forKey: "nd_nav_travel_mode")
+            navEngine.setTravelMode(navTravelMode)
+            guard oldValue != navTravelMode else { return }
+            if let destPoi = activeDestinationPOI, isNavigationActive {
+                startNavigation(to: destPoi, autoSwitchTheme: false)
+            }
+        }
+    }
+    @Published var navDarkMapBackdropEnabled: Bool = true {
+        didSet {
+            UserDefaults.standard.set(navDarkMapBackdropEnabled, forKey: "nd_nav_dark_map")
+            pipeline.update(darkMapBackdropEnabled: navDarkMapBackdropEnabled)
+            if !navDarkMapBackdropEnabled {
+                tileProcessor.clearCache()
+            }
+        }
+    }
+    @Published var navSimpleModeEnabled: Bool = false {
+        didSet {
+            UserDefaults.standard.set(navSimpleModeEnabled, forKey: "nd_nav_simple_mode")
+            pipeline.update(navSimpleModeEnabled: navSimpleModeEnabled)
+            if navSimpleModeEnabled {
+                tileProcessor.clearCache()
+            }
+        }
+    }
+    @Published var navHUDState: NavigationHUDState = NavigationHUDState()
+    @Published var navSearchResults: [NavigationPOI] = []
+    @Published var navRecentDestinations: [NavigationPOI] = []
+    @Published var isSearchingNavPOI: Bool = false
+    @Published var isValidatingAmapKey: Bool = false
+    @Published var isPlanningNavRoute: Bool = false
+    @Published var navErrorMessage: String?
+    @Published var navInfoMessage: String?
+
+    private var storedAmapKey: String = ""
+    private var isReroutingInFlight: Bool = false
+    private var activeDestinationPOI: NavigationPOI?
+    private var navSessionID: UInt64 = 0
+    private var navRouteRequestID: UInt64 = 0
+    private var navSearchRequestID: UInt64 = 0
+    private var amapKeyMutationID: UInt64 = 0
+    private var activeRouteTask: Task<Void, Never>?
+    private var activeSearchTask: Task<Void, Never>?
+    private var activeKeyValidationTask: Task<Void, Never>?
+    private let amapClient = AmapWebServiceClient()
+    private let navEngine = CyclingNavigationEngine()
+    private lazy var tileProcessor = DarkMapTileProcessor(client: amapClient)
+
+    private let streamer = NinebotStreamer()
+    private let previewServer = HTTPPreviewServer()
+    private let sensorProvider = LocationMotionProvider()
+    private let keepAlive = BackgroundKeepAlive()
+    private let logStore = DiagnosticLogStore(maxEntries: 1500)
+    private let credentialStore = KeychainCredentialStore()
+    private let bleTransport = CoreBluetoothTransport()
+    private let wifiMonitor = NWPathMonitor()
+    private let wifiMonitorQueue = DispatchQueue(label: "NinebotDash.wifi.monitor", qos: .utility)
+    private var wifiPollTimer: Timer?
+    private var lastPeriodicWiFiCheckUptime: TimeInterval = 0
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    private var userManuallyStoppedForWiFiKey: String?
+    private var stoppedByDashboardExitForWiFiKey: String?
+    private var autoTriggeredForWiFiKey: String?
+    private var pendingAutoCastWiFiKey: String?
+    private var lastBlockedAutoTriggerLogKey: String?
+    private var lastObservedDisStatusRaw: UInt16?
+    private var lastObservedVehiclePoweredOn: Bool?
+    private var confirmedPowerOffSinceDashboardExit: Bool = false
+    private let idle5013ProbeQueue = DispatchQueue(label: "NinebotDash.idle5013.probe", qos: .utility)
+    private var lastIdle5013ProbeUptime: TimeInterval = 0
+    private var lastIdle5013Reachable: Bool?
+    private var idle5013Counter: UInt32 = 9000
+    private var wasStreamHeartbeatConnected: Bool = false
+    private var disableDemoOnceBLEConnects: Bool = false
+    private var disableDemoOnceControllerConnects: Bool = false
+    private var isInBackgroundState: Bool = false
+    private var hasTriggeredInitialUpdateCheck: Bool = false
+    private lazy var bleClient = NinebotBLETelemetryClient(transport: bleTransport)
+    private lazy var externalControllerClient = ExternalControllerBLEClient(transport: bleTransport.controllerChannel)
+    private lazy var smartBMSClient = SmartBMSBLEClient(transport: bleTransport.bmsChannel)
+    private lazy var pipeline = RenderPipeline(
+        streamer: streamer,
+        previewServer: previewServer,
+        sensorProvider: sensorProvider,
+        bleClient: bleClient,
+        externalControllerClient: externalControllerClient,
+        smartBMSClient: smartBMSClient,
+        bleTransport: bleTransport,
+        navEngine: navEngine,
+        tileProcessor: tileProcessor
+    )
+
+    deinit {
+        wifiMonitor.cancel()
+        wifiPollTimer?.invalidate()
+        for token in lifecycleObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+    }
+
+    init() {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+
+        let d = UserDefaults.standard
+        if let savedTheme = d.string(forKey: "nd_theme"), let t = DashboardTheme.fromSaved(savedTheme) {
+            selectedTheme = t
+        }
+        favoriteThemes = ThemeFavorites.decode(d.string(forKey: ThemeFavorites.storageKey))
+        if d.object(forKey: "nd_demo") != nil {
+            isDemoMode = d.bool(forKey: "nd_demo")
+        }
+        showWelcomeNotice = !d.bool(forKey: "nd_has_seen_welcome_guide_v1")
+        if let savedModel = d.string(forKey: "nd_dashboard_model"),
+           let m = NinebotDashboardModel(rawValue: savedModel) {
+            dashboardModel = m
+        }
+        if let ip = d.string(forKey: "nd_target_ip"), !ip.isEmpty {
+            targetIP = ip
+        } else {
+            targetIP = dashboardModel.defaultIP
+        }
+        if d.object(forKey: "nd_http_port") != nil {
+            httpPort = max(1024, min(65535, d.integer(forKey: "nd_http_port")))
+        }
+        if d.object(forKey: "nd_fps") != nil {
+            let maxSelectableFps = dashboardModel.availableFpsOptions.last ?? 30
+            let saved = max(12, min(maxSelectableFps, d.integer(forKey: "nd_fps")))
+            if !d.bool(forKey: "nd_fps_v8_migrated") && saved >= 25 {
+                targetFps = 15
+                d.set(15, forKey: "nd_fps")
+                d.set(true, forKey: "nd_fps_v8_migrated")
+            } else {
+                targetFps = saved
+                if !d.bool(forKey: "nd_fps_v8_migrated") {
+                    d.set(true, forKey: "nd_fps_v8_migrated")
+                }
+            }
+        } else {
+            d.set(true, forKey: "nd_fps_v8_migrated")
+        }
+        if d.object(forKey: "nd_max_scale") != nil {
+            maxScaleKmh = max(40, min(160, d.double(forKey: "nd_max_scale")))
+        }
+        if d.object(forKey: "nd_keep_alive") != nil {
+            keepAliveEnabled = d.bool(forKey: "nd_keep_alive")
+        }
+        if d.object(forKey: "nd_anti_preempt") != nil {
+            antiPreemptKeepalive = d.bool(forKey: "nd_anti_preempt")
+        }
+        if d.object(forKey: "nd_imu_fusion") != nil {
+            imuFusionEnabled = d.bool(forKey: "nd_imu_fusion")
+        }
+        if d.object(forKey: "nd_weather_alert") != nil {
+            weatherAlertEnabled = d.bool(forKey: "nd_weather_alert")
+        }
+        if d.object(forKey: "nd_gps_lag_comp") != nil {
+            gpsLagCompensationSec = min(max(d.double(forKey: "nd_gps_lag_comp"), 0.4), 2.4)
+        }
+        if d.object(forKey: "nd_prefer_ble") != nil {
+            preferBLETelemetry = d.bool(forKey: "nd_prefer_ble")
+        }
+        if d.object(forKey: "nd_has_ever_connected_ble") != nil {
+            hasEverConnectedBLE = d.bool(forKey: "nd_has_ever_connected_ble")
+        }
+        if d.object(forKey: "nd_auto_cast_on_dash_wifi") != nil {
+            autoConnectAndCastOnDashboardWiFi = d.bool(forKey: "nd_auto_cast_on_dash_wifi")
+        }
+        if !d.bool(forKey: "nd_ble_tft_mode_v2_default01") {
+            bleProjectionMode = .simpleNavi
+            d.set(NinebotTFTProjectionMode.simpleNavi.rawValue, forKey: "nd_ble_tft_mode")
+            d.set(true, forKey: "nd_ble_tft_mode_v2_default01")
+        } else if let savedMode = d.string(forKey: "nd_ble_tft_mode"),
+                  let mode = NinebotTFTProjectionMode(rawValue: savedMode) {
+            bleProjectionMode = mode
+        }
+        if d.object(forKey: "nd_ble_tft_trigger") != nil {
+            bleProjectionTriggerEnabled = d.bool(forKey: "nd_ble_tft_trigger")
+        }
+        if !hasEverConnectedBLE {
+            autoConnectAndCastOnDashboardWiFi = false
+            bleProjectionTriggerEnabled = false
+        }
+        sensorProvider.imuFusionEnabled = imuFusionEnabled
+        sensorProvider.gpsInternalLagSeconds = gpsLagCompensationSec
+
+        loadStoredBLEConfig()
+        loadStoredBatterySettings()
+        loadStoredNavigationConfig()
+        loadStoredExternalControllerConfig()
+        loadStoredBMSConfig()
+
+        let inBackground = UIApplication.shared.applicationState == .background
+        isInBackgroundState = inBackground
+        pipeline.update(
+            theme: selectedTheme,
+            dashboardModel: dashboardModel,
+            demoMode: isDemoMode,
+            demoNavigationEnabled: demoNavigationEnabled,
+            preferBLE: preferBLETelemetry,
+            controllerConfig: externalControllerConfig,
+            bmsConfig: bmsConfig,
+            maxScaleKmh: maxScaleKmh,
+            streaming: false,
+            antiPreemptKeepalive: antiPreemptKeepalive,
+            appForeground: !inBackground,
+            targetIP: targetIP,
+            batterySettings: batterySettings,
+            amapKey: storedAmapKey,
+            darkMapBackdropEnabled: navDarkMapBackdropEnabled,
+            navSimpleModeEnabled: navSimpleModeEnabled,
+            weatherAlertEnabled: weatherAlertEnabled
+        )
+        activeTelemetrySource = isDemoMode ? .demo : .gpsIMU
+        syncBatteryToPipeline()
+        observeBatteryChanges()
+        observeAppLifecycle()
+
+        setupCallbacks()
+        bleClient.configureTFTProjection(enabled: hasEverConnectedBLE && bleProjectionTriggerEnabled, mode: bleProjectionMode)
+        applyXiaohaScannerConfig()
+        bleTransport.setAppBackgroundState(inBackground: inBackground, pauseXiaoha: inBackground)
+        startDashboardWiFiMonitor()
+        logEnvironmentSnapshot(reason: "应用启动")
+        sensorProvider.start()
+        startPreviewServer()
+        pipeline.startTimer(fps: targetFps)
+        if inBackground {
+            pipeline.setPaused(true)
+        }
+    }
+
+    var httpPreviewURLString: String {
+        "http://\(localIP):\(activeHttpPort)"
+    }
+
+    var currentAppShortVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+    }
+
+    var appVersionLabel: String {
+        let ver = currentAppShortVersion
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+        return "\(ver) (build \(build))"
+    }
+
+    func onHomeAppear() {
+        if !hasTriggeredInitialUpdateCheck {
+            checkForUpdates(manual: false)
+        }
+    }
+
+    func dismissWelcomeNotice() {
+        UserDefaults.standard.set(true, forKey: "nd_has_seen_welcome_guide_v1")
+        showWelcomeNotice = false
+    }
+
+    func reopenWelcomeNotice() {
+        showWelcomeNotice = true
+    }
+
+    func dismissUpdateBanner() {
+        updateBannerDismissed = true
+    }
+
+    func checkForUpdates(manual: Bool = false) {
+        guard !isCheckingForUpdates else { return }
+        hasTriggeredInitialUpdateCheck = true
+        isCheckingForUpdates = true
+        updateStatusText = "正在检查新版本…"
+        let currentVer = currentAppShortVersion
+
+        Task { [weak self] in
+            let result = await AppUpdateChecker.checkLatestRelease(currentVersion: currentVer)
+            await MainActor.run {
+                guard let self else { return }
+                self.isCheckingForUpdates = false
+                if let latest = result.latestRelease {
+                    self.latestReleaseInfo = latest
+                    self.isUpdateAvailable = result.isUpdateAvailable
+                    if result.isUpdateAvailable {
+                        if manual {
+                            self.updateBannerDismissed = false
+                        }
+                        self.updateStatusText = "发现新版本 \(latest.tagName)"
+                        self.appendLog(
+                            "发现新版本 \(latest.tagName)（当前 v\(currentVer)，源：\(latest.sourceName)），请前往 GitHub 下载：\(latest.releaseURL)",
+                            category: "UPD"
+                        )
+                        UpdateNotificationManager.shared.postUpdateNotification(
+                            currentVersion: currentVer,
+                            release: latest,
+                            force: manual
+                        )
+                    } else {
+                        self.updateStatusText = "已是最新版本 \(latest.tagName)"
+                        self.appendLog(
+                            "版本检测完成（\(latest.sourceName)）：当前 v\(currentVer)，Git 最新 \(latest.tagName)（已是最新）",
+                            category: "UPD"
+                        )
+                    }
+                } else {
+                    self.updateStatusText = manual ? "检查失败，请检查网络连接" : "暂未连网"
+                    self.appendLog(
+                        "版本检测暂未连通（\(result.errorSummary ?? "网络不可用")），可连外网后在设置页手动检查",
+                        category: "UPD"
+                    )
+                }
+            }
+        }
+    }
+
+    func toggleNinebotStreaming() {
+        if isStreamingToNinebot {
+            stopNinebotStreaming()
+        } else {
+            startNinebotStreaming()
+        }
+    }
+
+    func startNinebotStreaming() {
+        refreshLocalIP()
+        let cleanedIP = targetIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedIP.isEmpty || dashboardModel.brand == .zeeho else {
+            appendLog("请先填写有效的仪表 IP 地址（默认 \(dashboardModel.defaultIP)）", category: "NINEBOT")
+            return
+        }
+        userManuallyStoppedForWiFiKey = nil
+        stoppedByDashboardExitForWiFiKey = nil
+        confirmedPowerOffSinceDashboardExit = false
+        lastIdle5013Reachable = nil
+        lastBlockedAutoTriggerLogKey = nil
+        pendingAutoCastWiFiKey = nil
+        wasStreamHeartbeatConnected = false
+        logEnvironmentSnapshot(reason: "启动仪表投屏")
+        pipeline.resetFrameGate()
+        pipeline.update(streaming: true, targetIP: cleanedIP)
+        pipeline.setPaused(false)
+        isStreamingToNinebot = true
+        sensorProvider.setBackgroundLocationEnabled(true)
+        bleTransport.setAppBackgroundState(
+            inBackground: UIApplication.shared.applicationState == .background,
+            pauseXiaoha: false
+        )
+        UIApplication.shared.isIdleTimerDisabled = true
+        if keepAliveEnabled {
+            keepAlive.start()
+            appendLog("后台静音保活：\(keepAlive.isRunning ? "已开启" : "开启失败")", category: "SYS")
+        }
+        streamer.start(targetIP: cleanedIP, model: dashboardModel, fps: targetFps)
+
+        // Permanent feature #2: When valid BLE credentials exist, auto-connect BLE alongside starting cast
+        // (and fire whitelisted 0x23:0x71 start for Ninebot models when experimental switch is ON).
+        autoLinkBLEForStreaming()
+    }
+
+    func switchDashboardModel(_ model: NinebotDashboardModel) {
+        dashboardModel = model
+    }
+
+    func stopNinebotStreaming(
+        sendBLEStop: Bool = true,
+        recordManualStop: Bool = true,
+        fromDashboardExit: Bool = false
+    ) {
+        let liveKey = LocalNetworkAddress.detectDashboardWiFi(
+            wifiIP: LocalNetworkAddress.wifiIPv4(),
+            configuredTargetIP: targetIP
+        )?.sessionKey ?? detectedDashboardWiFi?.sessionKey
+        if fromDashboardExit {
+            stoppedByDashboardExitForWiFiKey = liveKey
+        } else if recordManualStop, let key = liveKey {
+            userManuallyStoppedForWiFiKey = key
+            stoppedByDashboardExitForWiFiKey = nil
+        }
+        lastBlockedAutoTriggerLogKey = nil
+        pendingAutoCastWiFiKey = nil
+        wasStreamHeartbeatConnected = false
+        pipeline.update(streaming: false)
+        isStreamingToNinebot = false
+        streamer.stop()
+        keepAlive.stop()
+        sensorProvider.setBackgroundLocationEnabled(false)
+        let inBg = UIApplication.shared.applicationState == .background
+        bleTransport.setAppBackgroundState(inBackground: inBg, pauseXiaoha: inBg)
+        if inBg {
+            pipeline.setPaused(true)
+        }
+        UIApplication.shared.isIdleTimerDisabled = false
+        // Decision #1: Send graceful 0x23:0x71 [0x00] exit if active, while keeping BLE telemetry connected.
+        if sendBLEStop && dashboardModel.brand == .ninebot && hasEverConnectedBLE && bleProjectionTriggerEnabled && bleState.isConnected && tftProjectionState.isActiveOrStarting {
+            bleClient.requestTFTProjectionStop()
+        }
+        appendLog("已停止\(dashboardModel.shortActionTitle)推流（蓝牙遥测保持当前连接状态）", category: "NINEBOT")
+    }
+
+    func retryExclusivePortRebind() {
+        streamer.retryExclusivePortRebind()
+    }
+
+    func togglePreviewServer() {
+        if isPreviewServerRunning {
+            previewServer.stop()
+            isPreviewServerRunning = false
+            appendLog("已关闭 HTTP 预览服务", category: "HTTP")
+        } else {
+            startPreviewServer()
+        }
+    }
+
+    func startPreviewServer() {
+        refreshLocalIP()
+        let p = UInt16(max(1024, min(65535, httpPort)))
+        previewServer.start(port: p)
+    }
+
+    func zeroLeanAngle() {
+        sensorProvider.zeroLeanAngle()
+    }
+
+    func resetTrip() {
+        sensorProvider.resetTrip()
+        bleClient.resetTripPeaks()
+        externalControllerClient.resetTripAndPeaks()
+        smartBMSClient.resetTripPeaks()
+        pipeline.resetSimulator()
+        appendLog("已重置行程里程、极速与功率峰值统计", category: "SYS")
+    }
+
+    // MARK: - Offline Read-Only BLE Controls
+
+    var hasValidBLECredentials: Bool {
+        bleCredentials?.isConfigured == true
+    }
+
+    var isBLEActive: Bool {
+        switch bleState {
+        case .connecting, .authenticating, .connected, .reconnecting:
+            return true
+        case .disconnected, .keyInvalid, .error:
+            return false
+        }
+    }
+
+    func toggleBLEConnection() {
+        if isBLEActive {
+            bleClient.disconnect()
+        } else {
+            connectBLE()
+        }
+    }
+
+    func connectBLE(disableDemoImmediately: Bool = true) {
+        guard let creds = bleCredentials, creds.isConfigured else {
+            appendLog("尚未配置有效的车辆 SN / 离线蓝牙凭证，请先在蓝牙设置页导入", category: "BLE")
+            return
+        }
+        if isDemoMode {
+            if disableDemoImmediately {
+                isDemoMode = false
+                disableDemoOnceBLEConnects = false
+                appendLog("连接车辆蓝牙时已自动关闭模拟骑行模式", category: "BLE")
+            } else {
+                disableDemoOnceBLEConnects = true
+            }
+        }
+        bleClient.connect(credentials: creds, profile: vehicleProfile)
+    }
+
+    /// Permanent feature #2: Auto-connect BLE whenever valid non-expired credentials exist on cast start,
+    /// AND independently auto-connect external motor controller when enabled & configured.
+    private func autoLinkBLEForStreaming() {
+        if externalControllerConfig.enabled && externalControllerConfig.autoConnectOnStream && externalControllerConfig.isDeviceConfigured {
+            if controllerState.isConnected {
+                if isDemoMode {
+                    isDemoMode = false
+                    appendLog("外接控制器已在线，开始投屏时已切换为实车遥测模式", category: "CTRL")
+                }
+            } else if !isControllerActive {
+                appendLog("开启投屏时自动同步连接外接控制器（\(externalControllerConfig.kind.displayName)）", category: "CTRL")
+                connectExternalController(disableDemoImmediately: false)
+            }
+        }
+
+        if bmsConfig.enabled && bmsConfig.autoConnectOnStream && bmsConfig.isDeviceConfigured {
+            if !isBMSActive {
+                appendLog("开启投屏时自动同步连接蓝牙 BMS（\(bmsConfig.kind.displayName)）", category: "BMS")
+                connectBMS()
+            }
+        }
+
+        guard dashboardModel.brand == .ninebot else { return }
+        guard let creds = bleCredentials, creds.isConfigured else { return }
+        if case .keyInvalid = bleState {
+            appendLog("离线蓝牙凭证此前被车机拒绝，本次仅启动仪表投屏（请在蓝牙设置页核对凭证）", category: "BLE")
+            return
+        }
+        if bleState.isConnected {
+            if isDemoMode {
+                isDemoMode = false
+                appendLog("车辆蓝牙已在线，开始投屏时已切换为实车遥测模式", category: "BLE")
+            }
+            if hasEverConnectedBLE && bleProjectionTriggerEnabled {
+                bleClient.requestTFTProjectionStart(mode: bleProjectionMode, resetDashboardExit: true)
+            }
+            return
+        }
+        if !isBLEActive {
+            appendLog("检测到已保存蓝牙凭证（SN=\(creds.sn)），开启投屏时自动同步连接车辆蓝牙", category: "BLE")
+            connectBLE(disableDemoImmediately: false)
+        }
+    }
+
+    func triggerTFTProjectionStartNow() {
+        guard hasEverConnectedBLE && bleProjectionTriggerEnabled else {
+            appendLog("请先成功连接一次车辆蓝牙并开启「BLE 直启 TFT 投屏（0x23:0x71）」开关", category: "BLE")
+            return
+        }
+        guard bleState.isConnected else {
+            appendLog("请先连接车辆蓝牙后再手动测试 0x23:0x71 开屏", category: "BLE")
+            return
+        }
+        bleClient.requestTFTProjectionStart(mode: bleProjectionMode, resetDashboardExit: true)
+    }
+
+    func triggerTFTProjectionStopNow() {
+        guard bleProjectionTriggerEnabled else { return }
+        guard bleState.isConnected else {
+            appendLog("蓝牙未连接，无法发送 0x23:0x71 退屏指令", category: "BLE")
+            return
+        }
+        bleClient.requestTFTProjectionStop()
+    }
+
+    func saveBLECredentials(_ credentials: NinebotBLECredentials) {
+        do {
+            try credentialStore.saveCredentials(credentials)
+            bleCredentials = credentials
+            if case .keyInvalid = bleState {
+                bleState = .disconnected
+            }
+            appendLog("已保存车辆离线蓝牙凭证到钥匙串：SN=\(credentials.sn) | 状态=\(credentials.authorizationStatusSummary())", category: "BLE")
+            evaluateDashboardWiFiAutoTrigger(reason: "已保存离线蓝牙凭证")
+        } catch {
+            appendLog("保存离线蓝牙凭证到钥匙串失败：\(error.localizedDescription)", category: "BLE")
+        }
+    }
+
+    func clearBLECredentials() {
+        bleClient.disconnect()
+        hasEverConnectedBLE = false
+        UserDefaults.standard.set(false, forKey: "nd_has_ever_connected_ble")
+        autoConnectAndCastOnDashboardWiFi = false
+        bleProjectionTriggerEnabled = false
+        pendingAutoCastWiFiKey = nil
+        bleClient.configureTFTProjection(enabled: false, mode: bleProjectionMode)
+        do {
+            try credentialStore.deleteCredentials()
+            bleCredentials = nil
+            appendLog("已清除钥匙串中的离线蓝牙凭证（已重新锁定自动联动与 BLE 开屏设置）", category: "BLE")
+        } catch {
+            appendLog("清除离线蓝牙凭证失败：\(error.localizedDescription)", category: "BLE")
+        }
+    }
+
+    func updateVehicleProfile(_ profile: NinebotVehicleProfile) {
+        vehicleProfile = profile
+        bleClient.updateProfile(profile)
+        pipeline.update(ninebotRangeMode: profile.rangeMode)
+        do {
+            try credentialStore.saveProfile(profile)
+        } catch {
+            appendLog("保存车型 Profile 失败：\(error.localizedDescription)", category: "BLE")
+        }
+        appendLog(String(format: "已应用车型 Profile：%@ (BLE=0x%02X DIS=0x%02X VCU=0x%02X TFT=0x%02X 功率解析=%@)",
+                         profile.preset.displayName, profile.bleBoard, profile.disBoard, profile.vcuBoard, profile.tftBoard,
+                         profile.powerDecodingMode.diagnosticLabel),
+                  category: "BLE")
+    }
+
+    func startBLEScan() {
+        discoveredBLEDevices.removeAll()
+        discoveredXiaohaReadings.removeAll()
+        bleTransport.startScan()
+        appendLog("开始扫描附近九号车辆与小哈锂电广播…", category: "BLE")
+    }
+
+    func stopBLEScan() {
+        bleTransport.stopScan()
+    }
+
+    // MARK: - Independent External Motor Controller Controls
+
+    var isControllerActive: Bool {
+        controllerState.isActive
+    }
+
+    func toggleExternalControllerConnection() {
+        if isControllerActive {
+            disconnectExternalController()
+        } else {
+            connectExternalController()
+        }
+    }
+
+    func connectExternalController(disableDemoImmediately: Bool = true) {
+        guard externalControllerConfig.enabled else {
+            appendLog("尚未启用外接控制器，请在「设置 → 外接控制器」中开启", category: "CTRL")
+            return
+        }
+        guard externalControllerConfig.isDeviceConfigured else {
+            appendLog("尚未选择目标控制器，请先在「设置 → 外接控制器」中扫描选择", category: "CTRL")
+            return
+        }
+        if isDemoMode {
+            if disableDemoImmediately {
+                isDemoMode = false
+                disableDemoOnceControllerConnects = false
+                appendLog("连接外接控制器时已自动关闭模拟骑行模式", category: "CTRL")
+            } else {
+                disableDemoOnceControllerConnects = true
+            }
+        }
+        externalControllerClient.connect(config: externalControllerConfig)
+    }
+
+    func disconnectExternalController() {
+        disableDemoOnceControllerConnects = false
+        externalControllerClient.disconnect()
+    }
+
+    func updateExternalControllerConfig(_ updated: ExternalControllerConfig) {
+        let prev = externalControllerConfig
+        let normalized = updated.normalized()
+        externalControllerConfig = normalized
+        persistExternalControllerConfig(normalized)
+        pipeline.update(controllerConfig: normalized)
+        externalControllerClient.updateConfig(normalized)
+        if prev.enabled && !normalized.enabled {
+            externalControllerClient.disconnect()
+            appendLog("已关闭外接控制器连接并断开链路", category: "CTRL")
+        } else if prev.kind != normalized.kind && isControllerActive {
+            externalControllerClient.connect(config: normalized)
+        }
+    }
+
+    func selectExternalControllerDevice(_ device: BLEDiscoveredDevice) {
+        var next = externalControllerConfig
+        let matched = ExternalControllerRegistry.matchedKind(for: device)
+        if let matched {
+            next.kind = matched
+        }
+        let changedDevice = next.deviceNameHint.caseInsensitiveCompare(device.name) != .orderedSame
+        next.deviceNameHint = device.name
+        next.preferredDeviceID = device.id
+        if changedDevice {
+            next.lastAutoSyncedSummary = nil
+            next.manualOverridePolePairs = false
+            next.manualOverrideWheelCircumference = false
+            next.manualOverrideGearRatio = false
+        }
+        updateExternalControllerConfig(next)
+        appendLog("已选择外接控制器：\(device.name)（\(next.kind.displayName)）", category: "CTRL")
+    }
+
+    func requestReSyncControllerParams() {
+        externalControllerClient.requestReSyncAutoParams()
+    }
+
+    func startExternalControllerScan() {
+        discoveredControllerDevices.removeAll()
+        bleTransport.controllerChannel.startScan()
+        appendLog("开始扫描附近外接控制器…", category: "CTRL")
+    }
+
+    func stopExternalControllerScan() {
+        bleTransport.controllerChannel.stopScan()
+    }
+
+    private func loadStoredExternalControllerConfig() {
+        if let data = UserDefaults.standard.data(forKey: "nd_ext_controller_config"),
+           let decoded = try? JSONDecoder().decode(ExternalControllerConfig.self, from: data) {
+            externalControllerConfig = decoded.normalized()
+            externalControllerClient.updateConfig(externalControllerConfig)
+        }
+    }
+
+    private func persistExternalControllerConfig(_ config: ExternalControllerConfig) {
+        if let data = try? JSONEncoder().encode(config) {
+            UserDefaults.standard.set(data, forKey: "nd_ext_controller_config")
+        }
+    }
+
+    // MARK: - Bluetooth Smart BMS (JK / JBD / ANT / Daly / TianPower / Yanyang)
+
+    var isBMSActive: Bool {
+        bmsState.isActive
+    }
+
+    func toggleBMSConnection() {
+        if isBMSActive {
+            disconnectBMS()
+        } else {
+            connectBMS()
+        }
+    }
+
+    func connectBMS() {
+        guard bmsConfig.enabled else {
+            appendLog("尚未启用蓝牙 BMS，请在「电量设置」中开启", category: "BMS")
+            return
+        }
+        guard bmsConfig.isDeviceConfigured else {
+            appendLog("尚未选择目标 BMS 保护板，请先扫描并选择设备", category: "BMS")
+            return
+        }
+        smartBMSClient.connect(config: bmsConfig)
+    }
+
+    func disconnectBMS() {
+        smartBMSClient.disconnect()
+    }
+
+    func updateBMSConfig(_ updated: BMSConfig) {
+        let prev = bmsConfig
+        let normalized = updated.normalized()
+        bmsConfig = normalized
+        persistBMSConfig(normalized)
+        pipeline.update(bmsConfig: normalized)
+        smartBMSClient.updateConfig(normalized)
+        if prev.enabled && !normalized.enabled {
+            smartBMSClient.disconnect()
+            appendLog("已关闭蓝牙 BMS 连接并断开链路", category: "BMS")
+        } else if prev.kind != normalized.kind && isBMSActive {
+            smartBMSClient.connect(config: normalized)
+        }
+    }
+
+    func selectBMSDevice(_ device: BLEDiscoveredDevice) {
+        var next = bmsConfig
+        next.enabled = true
+        next.deviceNameHint = device.name
+        next.preferredDeviceID = device.id
+        if next.kind != .auto, let inferred = BMSDriverRegistry.inferKind(for: device), inferred.score >= 85 {
+            next.kind = inferred.kind
+        }
+        updateBMSConfig(next)
+        appendLog("已选择蓝牙 BMS：\(device.name)（协议：\(next.kind.displayName)）", category: "BMS")
+    }
+
+    func startBMSScan() {
+        discoveredBMSDevices.removeAll()
+        bleTransport.bmsChannel.startScan()
+        appendLog("开始扫描附近蓝牙 BMS 保护板…", category: "BMS")
+    }
+
+    func stopBMSScan() {
+        bleTransport.bmsChannel.stopScan()
+    }
+
+    private func loadStoredBMSConfig() {
+        if let data = UserDefaults.standard.data(forKey: "nd_smart_bms_config"),
+           let decoded = try? JSONDecoder().decode(BMSConfig.self, from: data) {
+            bmsConfig = decoded.normalized()
+            smartBMSClient.updateConfig(bmsConfig)
+        }
+    }
+
+    private func persistBMSConfig(_ config: BMSConfig) {
+        if let data = try? JSONEncoder().encode(config) {
+            UserDefaults.standard.set(data, forKey: "nd_smart_bms_config")
+        }
+    }
+
+    // MARK: - Abstracted Battery & Xiaoha Settings
+
+    func updateBatterySettings(_ updated: BatterySettingsConfig, resetEstimator: Bool = false) {
+        let clamped = BatterySettingsConfig(
+            xiaohaEnabled: updated.xiaohaEnabled,
+            xiaohaBoundPrefix: updated.xiaohaBoundPrefix,
+            xiaohaBoundDeviceID: updated.xiaohaBoundDeviceID,
+            xiaohaScanIntervalSec: updated.xiaohaScanIntervalSec,
+            voltagePlatform: updated.voltagePlatform,
+            batteryChemistry: updated.batteryChemistry,
+            batteryCapacityAh: updated.batteryCapacityAh,
+            forceVoltageSimulation: updated.forceVoltageSimulation
+        )
+        let xiaohaTurnedOff = batterySettings.xiaohaEnabled && !clamped.xiaohaEnabled
+        let bindingChanged = batterySettings.xiaohaBoundPrefix != clamped.xiaohaBoundPrefix
+            || batterySettings.xiaohaBoundDeviceID != clamped.xiaohaBoundDeviceID
+
+        batterySettings = clamped
+        if let data = try? JSONEncoder().encode(clamped) {
+            UserDefaults.standard.set(data, forKey: "nd_battery_settings")
+        }
+        if xiaohaTurnedOff || bindingChanged {
+            latestXiaohaReading = nil
+            pipeline.update(batterySettings: clamped, clearXiaohaReading: true)
+        } else {
+            pipeline.update(batterySettings: clamped)
+        }
+        if resetEstimator {
+            pipeline.resetBatteryEstimator()
+        }
+        applyXiaohaScannerConfig()
+        appendLog(
+            String(
+                format: "电量配置已更新：小哈=%@ | 平台=%@ | 体系=%@ | 容量=%.0fAh | 强制电压估算=%@",
+                clamped.xiaohaEnabled ? "开(\(Int(clamped.xiaohaScanIntervalSec))s)" : "关",
+                clamped.voltagePlatform.displayName,
+                clamped.batteryChemistry.displayName,
+                clamped.batteryCapacityAh,
+                clamped.forceVoltageSimulation ? "开" : "关"
+            ),
+            category: "BAT"
+        )
+    }
+
+    func bindXiaohaBattery(_ reading: XiaohaBatteryReading) {
+        var next = batterySettings
+        next.xiaohaEnabled = true
+        next.xiaohaBoundPrefix = reading.devicePrefix
+        next.xiaohaBoundDeviceID = reading.deviceID
+        updateBatterySettings(next)
+        latestXiaohaReading = reading
+        pipeline.update(xiaohaReading: reading)
+        appendLog("已绑定小哈锂电：\(reading.devicePrefix)（当前 \(reading.percent)%，RSSI=\(reading.rssi) dBm）", category: "BAT")
+    }
+
+    func unbindXiaohaBattery() {
+        var next = batterySettings
+        next.xiaohaBoundPrefix = nil
+        next.xiaohaBoundDeviceID = nil
+        updateBatterySettings(next)
+        appendLog("已解除小哈电池绑定，切换为自动匹配信号最强的小哈广播", category: "BAT")
+    }
+
+    func triggerXiaohaScanNow() {
+        bleTransport.triggerXiaohaScanNow()
+        appendLog("已触发一次小哈锂电蓝牙广播扫描", category: "BAT")
+    }
+
+    private func loadStoredBatterySettings() {
+        if let data = UserDefaults.standard.data(forKey: "nd_battery_settings"),
+           let decoded = try? JSONDecoder().decode(BatterySettingsConfig.self, from: data) {
+            batterySettings = decoded
+        }
+    }
+
+    private func applyXiaohaScannerConfig() {
+        bleTransport.configureXiaohaScan(
+            enabled: batterySettings.xiaohaEnabled,
+            intervalSec: batterySettings.xiaohaScanIntervalSec,
+            boundPrefix: batterySettings.xiaohaBoundPrefix,
+            boundDeviceID: batterySettings.xiaohaBoundDeviceID
+        )
+    }
+
+    private func loadStoredBLEConfig() {
+        do {
+            bleCredentials = try credentialStore.loadCredentials()
+            if let savedProfile = try credentialStore.loadProfile() {
+                vehicleProfile = savedProfile
+                bleClient.updateProfile(savedProfile)
+                pipeline.update(ninebotRangeMode: savedProfile.rangeMode)
+            }
+        } catch {
+            appendLog("读取钥匙串 BLE 配置失败：\(error.localizedDescription)", category: "BLE")
+        }
+    }
+
+    func refreshLocalIP() {
+        localIP = LocalNetworkAddress.preferredIPv4()
+    }
+
+    /// Generates complete diagnostic text report (device/network header + all timestamped logs).
+    func exportDiagnosticText() -> String {
+        logStore.buildExportText(metadata: currentExportMetadata(), redacted: redactDiagnosticLogs)
+    }
+
+    /// Writes complete diagnostic log report into a shareable temporary `.txt` file.
+    func exportDiagnosticFileURL() -> URL? {
+        do {
+            let url = try logStore.writeExportFile(metadata: currentExportMetadata(), redacted: redactDiagnosticLogs)
+            appendLog("已生成导出日志文件：\(url.lastPathComponent)", category: "LOG")
+            return url
+        } catch {
+            appendLog("导出日志文件失败：\(error.localizedDescription)", category: "LOG")
+            return nil
+        }
+    }
+
+    func clearLogs() {
+        logStore.clear()
+        logs = []
+        appendLog("日志已清空", category: "LOG")
+    }
+
+    private func syncBatteryToPipeline() {
+        let level = Double(UIDevice.current.batteryLevel)
+        let state = UIDevice.current.batteryState
+        let charging = (state == .charging || state == .full)
+        pipeline.update(batteryLevel: level, isCharging: charging)
+    }
+
+    private func observeBatteryChanges() {
+        Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.syncBatteryToPipeline()
+            }
+        }
+    }
+
+    private func observeAppLifecycle() {
+        let nc = NotificationCenter.default
+        let fg = nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleEnterForeground()
+            }
+        }
+        let active = nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleEnterForeground()
+            }
+        }
+        let bg = nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleEnterBackground()
+            }
+        }
+        lifecycleObservers = [fg, active, bg]
+    }
+
+    private func handleEnterForeground() {
+        let wasBackground = isInBackgroundState
+        isInBackgroundState = false
+        pipeline.update(appForeground: true)
+        pipeline.setPaused(false)
+        sensorProvider.resumeFromBackgroundIfNeeded()
+        bleTransport.setAppBackgroundState(inBackground: false, pauseXiaoha: false)
+        if wasBackground && isStreamingToNinebot {
+            appendLog("应用回到前台（投屏运行中）", category: "SYS")
+            if keepAliveEnabled && !keepAlive.isRunning {
+                keepAlive.start()
+            }
+        }
+        refreshLocalIP()
+        evaluateDashboardWiFiAutoTrigger(reason: "回到前台")
+    }
+
+    private func startDashboardWiFiMonitor() {
+        wifiMonitor.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.refreshLocalIP()
+                self.evaluateDashboardWiFiAutoTrigger(reason: "Wi-Fi 网络变化")
+            }
+        }
+        wifiMonitor.start(queue: wifiMonitorQueue)
+        wifiPollTimer?.invalidate()
+        wifiPollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.hasEverConnectedBLE && self.autoConnectAndCastOnDashboardWiFi else { return }
+                self.lastPeriodicWiFiCheckUptime = ProcessInfo.processInfo.systemUptime
+                self.evaluateDashboardWiFiAutoTrigger(reason: "Wi-Fi 状态巡检")
+            }
+        }
+        evaluateDashboardWiFiAutoTrigger(reason: "应用启动")
+    }
+
+    /// Switchable feature #1 (iOS): Automatically detects Ninebot dashboard Wi-Fi (`en0` in 192.168.49.x /
+    /// 192.168.169.x / 192.168.1.x or configured target subnet), connects BLE, and starts casting.
+    /// For ambiguous `192.168.1.x` subnets (which can overlap with home routers), waits for BLE vehicle
+    /// authentication before launching UDP streaming to avoid false triggers at home.
+    func evaluateDashboardWiFiAutoTrigger(reason: String) {
+        let detected = LocalNetworkAddress.detectDashboardWiFi(
+            wifiIP: LocalNetworkAddress.wifiIPv4(),
+            configuredTargetIP: targetIP
+        )
+        let prevKey = detectedDashboardWiFi?.sessionKey
+        detectedDashboardWiFi = detected
+
+        guard let detected else {
+            if let oldKey = prevKey {
+                userManuallyStoppedForWiFiKey = nil
+                stoppedByDashboardExitForWiFiKey = nil
+                confirmedPowerOffSinceDashboardExit = false
+                lastIdle5013Reachable = nil
+                autoTriggeredForWiFiKey = nil
+                pendingAutoCastWiFiKey = nil
+                lastBlockedAutoTriggerLogKey = nil
+                if hasEverConnectedBLE && autoConnectAndCastOnDashboardWiFi {
+                    appendLog("[\(reason)] 仪表 Wi-Fi 已断开（原 \(oldKey)），已重置自动联动状态等待下次开机", category: "NINEBOT")
+                }
+            }
+            return
+        }
+
+        let key = detected.sessionKey
+        if userManuallyStoppedForWiFiKey != nil && userManuallyStoppedForWiFiKey != key {
+            userManuallyStoppedForWiFiKey = nil
+        }
+        if stoppedByDashboardExitForWiFiKey != nil && stoppedByDashboardExitForWiFiKey != key {
+            stoppedByDashboardExitForWiFiKey = nil
+            confirmedPowerOffSinceDashboardExit = false
+            lastIdle5013Reachable = nil
+        }
+        if autoTriggeredForWiFiKey != nil && autoTriggeredForWiFiKey != key {
+            autoTriggeredForWiFiKey = nil
+        }
+        if pendingAutoCastWiFiKey != nil && pendingAutoCastWiFiKey != key {
+            pendingAutoCastWiFiKey = nil
+        }
+        if lastBlockedAutoTriggerLogKey != nil && lastBlockedAutoTriggerLogKey != key {
+            lastBlockedAutoTriggerLogKey = nil
+        }
+
+        guard hasEverConnectedBLE && autoConnectAndCastOnDashboardWiFi else { return }
+        guard !isStreamingToNinebot else { return }
+        if userManuallyStoppedForWiFiKey == key || stoppedByDashboardExitForWiFiKey == key {
+            if reason == "回到前台" && lastBlockedAutoTriggerLogKey != key {
+                lastBlockedAutoTriggerLogKey = key
+                let blockWhy = userManuallyStoppedForWiFiKey == key
+                    ? "本次 Wi-Fi 会话曾手动停止"
+                    : "车机曾发 0xFF 退屏且期间未监测到 Wi-Fi 断连或主电源重启"
+                appendLog("[\(reason)] 检测到仪表 Wi-Fi（en0=\(detected.localIP)），因\(blockWhy)跳过自动重投", category: "NINEBOT")
+            }
+            return
+        }
+        guard autoTriggeredForWiFiKey != key else { return }
+        guard dashboardModel.brand == .ninebot else { return }
+        guard let creds = bleCredentials, creds.isConfigured else { return }
+        if case .keyInvalid = bleState { return }
+
+        if NinebotDashboardModel.isKnownDefaultIP(targetIP) && targetIP != detected.gatewayIP {
+            targetIP = detected.gatewayIP
+            appendLog("检测到仪表 Wi-Fi（en0=\(detected.localIP)），已自动对齐目标 IP -> \(detected.gatewayIP)", category: "NINEBOT")
+        }
+
+        if detected.isUnambiguousDashboardSubnet {
+            autoTriggeredForWiFiKey = key
+            pendingAutoCastWiFiKey = nil
+            appendLog("[\(reason)] 检测到九号仪表专属 Wi-Fi（en0=\(detected.localIP) -> \(detected.gatewayIP)），自动连蓝牙并开启投屏", category: "NINEBOT")
+            startNinebotStreaming()
+        } else if bleState.isConnected {
+            autoTriggeredForWiFiKey = key
+            pendingAutoCastWiFiKey = nil
+            appendLog("[\(reason)] 检测到仪表 Wi-Fi（en0=\(detected.localIP) -> \(detected.gatewayIP)）且车辆蓝牙已在线，自动开启投屏", category: "NINEBOT")
+            startNinebotStreaming()
+        } else if pendingAutoCastWiFiKey != key {
+            pendingAutoCastWiFiKey = key
+            appendLog("[\(reason)] 检测到疑似仪表 Wi-Fi（en0=\(detected.localIP) -> \(detected.gatewayIP)），先自动连接蓝牙确认实车在线后再启动投屏（防家用路由器误触）", category: "NINEBOT")
+            if !isBLEActive {
+                connectBLE(disableDemoImmediately: false)
+            }
+        }
+    }
+
+    private func handleEnterBackground() {
+        let changed = !isInBackgroundState
+        isInBackgroundState = true
+        pipeline.update(appForeground: false)
+        bleTransport.setAppBackgroundState(inBackground: true, pauseXiaoha: !isStreamingToNinebot)
+        if isStreamingToNinebot {
+            if changed {
+                appendLog("应用切入后台/锁屏（投屏保持运行，后台保活=\(keepAlive.isRunning ? "开" : "关")）", category: "SYS")
+            }
+        } else {
+            sensorProvider.pauseForBackground()
+            pipeline.setPaused(true)
+        }
+    }
+
+    private func currentExportMetadata() -> [(String, String)] {
+        let stats = streamer.stats
+        let wifi = LocalNetworkAddress.wifiIPv4() ?? "未连接"
+        let allIPs = LocalNetworkAddress.allIPv4().joined(separator: ", ")
+        let device = UIDevice.current
+        let bleStats = bleClient.readStats
+        let bleMeta: String
+        if let c = bleCredentials {
+            bleMeta = "\(bleState.statusText) | SN=\(c.sn) | 凭证=\(c.authorizationStatusSummary()) | 读成功=\(bleStats.ok)/失败=\(bleStats.fail) | 功率解析=\(vehicleProfile.powerDecodingMode.diagnosticLabel)"
+        } else {
+            bleMeta = "未配置离线凭证"
+        }
+        let ctrlStats = externalControllerClient.frameStats
+        let ctrlMeta: String
+        if externalControllerConfig.enabled {
+            let proto = controllerTelemetry.detectedProtocolLabel ?? "待识别"
+            let mos = controllerTelemetry.controllerTempC.map { "\($0)°C" } ?? "--"
+            let mot = controllerTelemetry.motorTempC.map { "\($0)°C" } ?? "--"
+            ctrlMeta = "\(externalControllerConfig.kind.displayName) | \(controllerState.statusText) | 协议=\(proto) | 有效帧=\(ctrlStats.valid)/丢弃=\(ctrlStats.dropped)B | 极对=\(externalControllerConfig.motorPolePairs) 传动比=\(String(format: "%.2f", externalControllerConfig.gearRatio)) 周长=\(String(format: "%.2f", externalControllerConfig.wheelCircumferenceMeters))m 微调=\(Int((externalControllerConfig.speedCalibrationFactor * 100).rounded()))% 防延迟=\(externalControllerConfig.imuLeadCompensationEnabled ? "开" : "关") | MOS=\(mos) 电机=\(mot)"
+        } else {
+            ctrlMeta = "未启用"
+        }
+        let bmsStats = smartBMSClient.frameStats
+        let bmsMeta: String
+        if bmsConfig.enabled {
+            let proto = bmsTelemetry.detectedProtocolLabel ?? bmsConfig.kind.displayName
+            let socStr = bmsTelemetry.socPercent.map { "\($0)%" } ?? "--"
+            let voltStr = bmsTelemetry.packVoltageVolts.map { String(format: "%.2fV", $0) } ?? "--"
+            let curStr = bmsTelemetry.currentAmps.map { String(format: "%+.1fA", $0) } ?? "--"
+            let deltaStr = bmsTelemetry.deltaCellMillivolts.map { "\($0)mV" } ?? "--"
+            bmsMeta = "\(bmsState.statusText) | 协议=\(proto) | SOC=\(socStr) 电压=\(voltStr) 电流=\(curStr) 压差=\(deltaStr) | 有效帧=\(bmsStats.valid)/丢弃=\(bmsStats.dropped)B"
+        } else {
+            bmsMeta = "未启用"
+        }
+        let isZeeho = dashboardModel.brand == .zeeho
+        let targetPortLabel = isZeeho
+            ? "TCP 10930 → 10922/10711/10710"
+            : (dashboardModel == .sevenInch ? "UDP 5013/5014 KCP" : "UDP 5012/5013")
+        let portCheckLabel = stats.portConflictDetected
+            ? (stats.portConflictMessage ?? "端口被占用")
+            : (isZeeho ? "正常独占 TCP 10922/10711/10710" : "正常独占 5012/5013")
+        return [
+            ("应用版本", "NinebotDash \(appVersionLabel)"),
+            ("设备与系统", "\(device.model) · \(device.systemName) \(device.systemVersion)"),
+            ("本机 Wi-Fi (en0)", wifi),
+            ("全部活跃 IPv4", allIPs.isEmpty ? "无" : allIPs),
+            (isZeeho ? "极核目标 IP" : "九号目标 IP", "\(targetIP) (\(targetPortLabel))"),
+            ("仪表型号", "\(dashboardModel.displayName) (\(dashboardModel.width)×\(dashboardModel.height) · \(dashboardModel.codec.rawValue))"),
+            ("推流状态", "\(stats.statusText) | 运行=\(stats.isRunning) | 心跳=\(stats.isConnected)"),
+            ("端口占用检查", portCheckLabel),
+            ("链路自愈与防抢屏", "自愈重建=\(stats.socketRecoveryCount) 次 | 防抢屏5FPS=\(antiPreemptKeepalive ? "开" : "关")\(stats.unsupportedDashboardDetected ? " | 协议拦截=\(stats.unsupportedDashboardMessage ?? "不支持")" : "")"),
+            ("自适应流控", String(format: "档位=L%d | 码率上限=%d kbps | RTT=%.1fms | 拥塞跳过=%llu 帧 | 丢旧帧=%llu 帧 | 仪表丢包=%llu 次",
+                                stats.congestionLevel, stats.activeBitrateKbps, stats.currentRttMs,
+                                stats.skippedCongestionFrames, stats.droppedStaleFrames, stats.dashboardLossReports)),
+            ("仪表控制反馈", stats.lastControlReport ?? "无"),
+            ("累计统计", String(format: "%.1f FPS | %.0f kbps | %llu 帧 / %llu 包 / %llu KB",
+                                stats.currentFps, stats.currentKbps, stats.framesSent, stats.packetsSent, stats.bytesSent / 1024)),
+            ("蓝牙只读遥测", bleMeta),
+            ("外接控制器", ctrlMeta),
+            ("蓝牙 BMS 保护板", bmsMeta),
+            ("BLE 0x23:0x71 开屏", "开关=\(bleProjectionTriggerEnabled ? "开(\(bleProjectionMode.shortName))" : "关") | 状态=\(tftProjectionState.statusText) | 探活应答=\(bleClient.tftProjectionStats.keepaliveRepliesSent) 次 | 退屏ACK=\(bleClient.tftProjectionStats.exitAcksSent) 次 | 仪表WiFi自动联动=\(autoConnectAndCastOnDashboardWiFi ? "开" : "关")"),
+            ("电量来源与电压", "\(resolvedBattery.summaryText) | 电压寄存器=\(bleTelemetry.activeVoltageSourceDesc ?? String(format: "0x%02X:0x%02X", vehicleProfile.voltageReg.board, vehicleProfile.voltageReg.register)) | 小哈=\(batterySettings.xiaohaEnabled ? "开" : "关") | 容量=\(Int(batterySettings.batteryCapacityAh))Ah"),
+            ("主题与模式", "\(selectedTheme.displayName) (\(selectedTheme.rawValue)) · 模拟骑行=\(isDemoMode) · BLE优先=\(preferBLETelemetry) · IMU融合=\(imuFusionEnabled) · 帧率=\(targetFps) FPS"),
+            ("HTTP 预览", isPreviewServerRunning ? "http://\(localIP):\(activeHttpPort)" : "已关闭")
+        ]
+    }
+
+    private func logEnvironmentSnapshot(reason: String) {
+        let wifi = LocalNetworkAddress.wifiIPv4() ?? "无"
+        let allIPs = LocalNetworkAddress.allIPv4().joined(separator: ", ")
+        let dev = UIDevice.current
+        appendLog("\(reason) | NinebotDash \(appVersionLabel) | \(dev.model) \(dev.systemName) \(dev.systemVersion) | en0=\(wifi) | IPs=[\(allIPs)] | 目标=\(targetIP) | 主题=\(selectedTheme.rawValue) | 模拟=\(isDemoMode)", category: "SYS")
+    }
+
+    private func setupCallbacks() {
+        pipeline.onPreviewImage = { [weak self] cg in
+            self?.previewStore.image = cg
+        }
+        pipeline.onTelemetrySourceChanged = { [weak self] source in
+            Task { @MainActor [weak self] in
+                guard let self, self.activeTelemetrySource != source else { return }
+                self.activeTelemetrySource = source
+            }
+        }
+        pipeline.onResolvedBatteryChanged = { [weak self] bat in
+            Task { @MainActor [weak self] in
+                self?.resolvedBattery = bat
+            }
+        }
+        pipeline.onDiagnosticLog = { [weak self] msg, cat in
+            Task { @MainActor [weak self] in
+                self?.appendLog(msg, category: cat)
+            }
+        }
+        streamer.onStats = { [weak self] stats in
+            Task { @MainActor in
+                guard let self else { return }
+                let wasConnected = self.wasStreamHeartbeatConnected
+                self.wasStreamHeartbeatConnected = stats.isConnected
+                self.streamStats = stats
+                if stats.isConnected && !wasConnected,
+                   self.dashboardModel.brand == .ninebot,
+                   self.isStreamingToNinebot,
+                   self.hasEverConnectedBLE,
+                   self.bleProjectionTriggerEnabled,
+                   self.bleState.isConnected,
+                   case .noAckFallback = self.tftProjectionState {
+                    self.appendLog("仪表 5013 心跳已上线，自动补发一次 0x23:0x71 开屏指令", category: "BLE")
+                    self.bleClient.requestTFTProjectionStart(mode: self.bleProjectionMode, resetDashboardExit: false)
+                }
+            }
+        }
+        streamer.onLog = { [weak self] msg in
+            Task { @MainActor in
+                self?.appendLog(msg, category: "NINEBOT")
+            }
+        }
+        keepAlive.onLog = { [weak self] msg in
+            Task { @MainActor in
+                self?.appendLog(msg, category: "SYS")
+            }
+        }
+        sensorProvider.onLog = { [weak self] msg in
+            Task { @MainActor in
+                self?.appendLog(msg, category: "GPS")
+            }
+        }
+        bleClient.onStateChanged = { [weak self] newState in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let wasConnected = self.bleState.isConnected
+                self.bleState = newState
+                if newState.isConnected && !wasConnected {
+                    if let connectedID = self.bleTransport.connectedPeripheralID,
+                       !connectedID.isEmpty,
+                       var creds = self.bleCredentials,
+                       creds.preferredPeripheralID != connectedID {
+                        creds.preferredPeripheralID = connectedID
+                        self.bleCredentials = creds
+                        self.bleClient.updatePreferredPeripheralID(connectedID)
+                        do {
+                            try self.credentialStore.saveCredentials(creds)
+                            self.appendLog("已自动记住车辆蓝牙设备 UUID，后续重启将免扫描直连", category: "BLE")
+                        } catch {
+                            self.appendLog("自动保存车辆蓝牙 UUID 到钥匙串失败：\(error.localizedDescription)", category: "BLE")
+                        }
+                    }
+                    if !self.hasEverConnectedBLE {
+                        self.hasEverConnectedBLE = true
+                        UserDefaults.standard.set(true, forKey: "nd_has_ever_connected_ble")
+                        self.appendLog("首次成功连接车辆蓝牙，已解锁自动联动与 BLE 0x23:0x71 开屏设置", category: "BLE")
+                    }
+                    if self.disableDemoOnceBLEConnects {
+                        self.disableDemoOnceBLEConnects = false
+                        if self.isDemoMode {
+                            self.isDemoMode = false
+                            self.appendLog("车辆蓝牙已认证上线，已自动关闭模拟骑行模式并切换为实车遥测", category: "BLE")
+                        }
+                    }
+                    if self.dashboardModel.brand == .ninebot,
+                       let pendingKey = self.pendingAutoCastWiFiKey,
+                       self.hasEverConnectedBLE,
+                       self.autoConnectAndCastOnDashboardWiFi,
+                       !self.isStreamingToNinebot,
+                       self.userManuallyStoppedForWiFiKey != pendingKey,
+                       self.stoppedByDashboardExitForWiFiKey != pendingKey,
+                       self.detectedDashboardWiFi?.sessionKey == pendingKey {
+                        self.autoTriggeredForWiFiKey = pendingKey
+                        self.pendingAutoCastWiFiKey = nil
+                        self.appendLog("车辆蓝牙已确认在线，自动启动九号仪表投屏", category: "NINEBOT")
+                        self.startNinebotStreaming()
+                    } else if self.dashboardModel.brand == .ninebot && self.isStreamingToNinebot && self.hasEverConnectedBLE && self.bleProjectionTriggerEnabled {
+                        self.bleClient.requestTFTProjectionStart(mode: self.bleProjectionMode, resetDashboardExit: false)
+                    }
+                } else if !newState.isConnected {
+                    self.lastObservedDisStatusRaw = nil
+                    self.lastObservedVehiclePoweredOn = nil
+                    if !self.isBLEActive {
+                        self.disableDemoOnceBLEConnects = false
+                    }
+                }
+            }
+        }
+        bleClient.onTelemetryUpdated = { [weak self] data in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.bleTelemetry = data
+
+                // 1. Primary power/lock detection via real-scooter verified DIS 0x01:0xB2 bit 1 (0x0002):
+                //    0 = unlocked/powered on (e.g. 0xD801), 1 = locked/powered off (e.g. 0xD803).
+                //    Falls back to VCU 0x09:0x03 != 0 only if DIS 0x01:0xB2 is unavailable.
+                if let rawStatus = data.disStatusRaw {
+                    let isOn = (rawStatus & 0x0002) == 0
+                    if let prevRaw = self.lastObservedDisStatusRaw {
+                        let prevOn = (prevRaw & 0x0002) == 0
+                        self.lastObservedDisStatusRaw = rawStatus
+                        if prevOn != isOn {
+                            self.appendLog(
+                                String(
+                                    format: "车辆电源/锁车状态变化：%@ -> %@ (DIS 0xB2: 0x%04X -> 0x%04X)",
+                                    prevOn ? "开机" : "关机锁车",
+                                    isOn ? "开机" : "关机锁车",
+                                    prevRaw, rawStatus
+                                ),
+                                category: "BLE"
+                            )
+                        }
+                    } else {
+                        self.lastObservedDisStatusRaw = rawStatus
+                        self.appendLog(
+                            String(
+                                format: "已读取车辆电源/锁车状态：%@ (DIS 0xB2=0x%04X)",
+                                isOn ? "开机" : "关机锁车",
+                                rawStatus
+                            ),
+                            category: "BLE"
+                        )
+                    }
+                    self.handleObservedVehiclePowerState(isOn: isOn, triggerReason: "车机解锁开机")
+                } else if let rawPower = data.mainPowerRaw {
+                    let isOn = rawPower != 0
+                    if let prev = self.lastObservedVehiclePoweredOn, prev != isOn {
+                        self.appendLog(
+                            "车辆主电源状态变化：\(prev ? "开机" : "关机") -> \(isOn ? "开机" : "关机") (VCU 0x03=\(rawPower))",
+                            category: "BLE"
+                        )
+                    } else if self.lastObservedVehiclePoweredOn == nil {
+                        self.appendLog(
+                            "已读取车辆主电源状态：\(isOn ? "开机" : "关机") (VCU 0x03=\(rawPower))",
+                            category: "BLE"
+                        )
+                    }
+                    self.handleObservedVehiclePowerState(isOn: isOn, triggerReason: "车机重新开机")
+                }
+
+                // 2. Drive lightweight 2s en0 Wi-Fi monitoring even while locked/backgrounded
+                //    (NWPathMonitor often misses no-internet SoftAP drop/rejoin while cellular is default route).
+                let now = ProcessInfo.processInfo.systemUptime
+                if self.dashboardModel.brand == .ninebot && self.hasEverConnectedBLE && self.autoConnectAndCastOnDashboardWiFi {
+                    if now - self.lastPeriodicWiFiCheckUptime >= 2.0 {
+                        self.lastPeriodicWiFiCheckUptime = now
+                        self.evaluateDashboardWiFiAutoTrigger(reason: "Wi-Fi 状态巡检")
+                    }
+
+                    // 3. Lightweight 3s idle UDP 5013 probe after 0xFF exit for fast wake (~2.6s faster than BLE poll).
+                    if !self.isStreamingToNinebot,
+                       self.stoppedByDashboardExitForWiFiKey != nil,
+                       let dashWiFi = self.detectedDashboardWiFi,
+                       now - self.lastIdle5013ProbeUptime >= 3.0 {
+                        self.lastIdle5013ProbeUptime = now
+                        self.idle5013Counter &+= 1
+                        self.probeIdleDashboard5013(targetIP: dashWiFi.gatewayIP, counter: self.idle5013Counter)
+                    }
+                }
+            }
+        }
+        bleClient.onTFTProjectionStateChanged = { [weak self] state in
+            Task { @MainActor in
+                self?.tftProjectionState = state
+            }
+        }
+        bleClient.onTFTDashboardExited = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.dashboardModel.brand == .ninebot && self.isStreamingToNinebot {
+                    self.confirmedPowerOffSinceDashboardExit = (self.bleTelemetry.effectiveVehiclePoweredOn == false)
+                    self.lastIdle5013Reachable = nil
+                    self.lastIdle5013ProbeUptime = 0
+                    self.appendLog("收到车机 0x23:0x71/0xFF 退出通知，已回空载荷 ACK 并自动停止推流（保留蓝牙遥测）", category: "BLE")
+                    self.stopNinebotStreaming(sendBLEStop: false, recordManualStop: false, fromDashboardExit: true)
+                }
+            }
+        }
+        bleClient.onLog = { [weak self] msg in
+            Task { @MainActor in
+                self?.appendLog(msg, category: "BLE")
+            }
+        }
+        externalControllerClient.onStateChanged = { [weak self] newState in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.controllerState = newState
+                if newState.isConnected && self.disableDemoOnceControllerConnects {
+                    self.disableDemoOnceControllerConnects = false
+                    if self.isDemoMode {
+                        self.isDemoMode = false
+                        self.appendLog("外接控制器已上线，已自动关闭模拟骑行模式并切换为实车遥测", category: "CTRL")
+                    }
+                } else if !newState.isActive {
+                    self.disableDemoOnceControllerConnects = false
+                }
+            }
+        }
+        externalControllerClient.onTelemetryUpdated = { [weak self] data in
+            Task { @MainActor [weak self] in
+                self?.controllerTelemetry = data
+            }
+        }
+        externalControllerClient.onConnectedDeviceUpdated = { [weak self] devName, devID in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                var next = self.externalControllerConfig
+                var changed = false
+                if !devID.isEmpty && next.preferredDeviceID != devID {
+                    next.preferredDeviceID = devID
+                    changed = true
+                }
+                if next.deviceNameHint.isEmpty && !devName.isEmpty {
+                    next.deviceNameHint = devName
+                    changed = true
+                }
+                if changed {
+                    self.externalControllerConfig = next
+                    self.persistExternalControllerConfig(next)
+                    self.pipeline.update(controllerConfig: next)
+                }
+            }
+        }
+        externalControllerClient.onAutoParamsDetected = { [weak self] params, force in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let (updated, changedFields) = self.externalControllerConfig.applyingAutoParams(
+                    params,
+                    forceOverwriteManual: force
+                )
+                if updated != self.externalControllerConfig {
+                    self.externalControllerConfig = updated
+                    self.persistExternalControllerConfig(updated)
+                    self.pipeline.update(controllerConfig: updated)
+                    self.externalControllerClient.updateConfig(updated)
+                    if !changedFields.isEmpty {
+                        self.appendLog("已自动读取并写入控制器参数：\(changedFields.joined(separator: " · "))", category: "CTRL")
+                    }
+                }
+            }
+        }
+        externalControllerClient.onLog = { [weak self] msg in
+            Task { @MainActor in
+                self?.appendLog(msg, category: "CTRL")
+            }
+        }
+        bleTransport.controllerChannel.onDiscoveredDevice = { [weak self] device in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let idx = self.discoveredControllerDevices.firstIndex(where: { $0.id == device.id }) {
+                    self.discoveredControllerDevices[idx] = device
+                } else {
+                    self.discoveredControllerDevices.append(device)
+                }
+                self.discoveredControllerDevices.sort { lhs, rhs in
+                    let lMatch = ExternalControllerRegistry.matchedKind(for: lhs) != nil
+                    let rMatch = ExternalControllerRegistry.matchedKind(for: rhs) != nil
+                    if lMatch != rMatch { return lMatch }
+                    return lhs.rssi > rhs.rssi
+                }
+            }
+        }
+        smartBMSClient.onStateChanged = { [weak self] newState in
+            Task { @MainActor [weak self] in
+                self?.bmsState = newState
+            }
+        }
+        smartBMSClient.onTelemetryUpdated = { [weak self] data in
+            Task { @MainActor [weak self] in
+                self?.bmsTelemetry = data
+            }
+        }
+        smartBMSClient.onConnectedDeviceUpdated = { [weak self] devName, devID in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                var next = self.bmsConfig
+                var changed = false
+                if !devID.isEmpty && next.preferredDeviceID != devID {
+                    next.preferredDeviceID = devID
+                    changed = true
+                }
+                if next.deviceNameHint.isEmpty && !devName.isEmpty {
+                    next.deviceNameHint = devName
+                    changed = true
+                }
+                if changed {
+                    self.bmsConfig = next
+                    self.persistBMSConfig(next)
+                    self.pipeline.update(bmsConfig: next)
+                }
+            }
+        }
+        smartBMSClient.onLog = { [weak self] msg in
+            Task { @MainActor in
+                self?.appendLog(msg, category: "BMS")
+            }
+        }
+        bleTransport.bmsChannel.onDiscoveredDevice = { [weak self] device in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let idx = self.discoveredBMSDevices.firstIndex(where: { $0.id == device.id }) {
+                    self.discoveredBMSDevices[idx] = device
+                } else {
+                    self.discoveredBMSDevices.append(device)
+                }
+                self.discoveredBMSDevices.sort { lhs, rhs in
+                    let lScore = BMSDriverRegistry.inferKind(for: lhs)?.score ?? 0
+                    let rScore = BMSDriverRegistry.inferKind(for: rhs)?.score ?? 0
+                    if lScore != rScore { return lScore > rScore }
+                    return lhs.rssi > rhs.rssi
+                }
+            }
+        }
+        bleTransport.onXiaohaReading = { [weak self] reading in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let prevPct = self.latestXiaohaReading?.percent
+                let prevPrefix = self.latestXiaohaReading?.devicePrefix
+                self.latestXiaohaReading = reading
+                self.pipeline.update(xiaohaReading: reading)
+                if prevPct != reading.percent || prevPrefix != reading.devicePrefix {
+                    self.appendLog("小哈锂电广播更新：\(reading.rawName) -> \(reading.percent)% (RSSI=\(reading.rssi) dBm)", category: "BAT")
+                }
+            }
+        }
+        bleTransport.onDiscoveredDevice = { [weak self] device in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let idx = self.discoveredBLEDevices.firstIndex(where: { $0.id == device.id }) {
+                    self.discoveredBLEDevices[idx] = device
+                } else {
+                    self.discoveredBLEDevices.append(device)
+                }
+                self.discoveredBLEDevices.sort { lhs, rhs in
+                    if lhs.looksLikeNinebotSN != rhs.looksLikeNinebotSN {
+                        return lhs.looksLikeNinebotSN
+                    }
+                    if lhs.advertisesNUS != rhs.advertisesNUS {
+                        return lhs.advertisesNUS
+                    }
+                    return lhs.rssi > rhs.rssi
+                }
+                if let xh = device.xiaohaReading {
+                    if let idx = self.discoveredXiaohaReadings.firstIndex(where: { $0.devicePrefix == xh.devicePrefix }) {
+                        self.discoveredXiaohaReadings[idx] = xh
+                    } else {
+                        self.discoveredXiaohaReadings.append(xh)
+                    }
+                    self.discoveredXiaohaReadings.sort { $0.rssi > $1.rssi }
+                }
+            }
+        }
+        previewServer.onLog = { [weak self] msg in
+            Task { @MainActor in
+                self?.appendLog(msg, category: "HTTP")
+            }
+        }
+        pipeline.onNavigationHUDChanged = { [weak self] hud in
+            Task { @MainActor in
+                self?.navHUDState = hud
+            }
+        }
+        pipeline.onNavigationArrived = { [weak self] destinationName in
+            Task { @MainActor in
+                self?.handleNavigationArrived(destinationName: destinationName)
+            }
+        }
+        pipeline.onRequestReroute = { [weak self] gcj in
+            Task { @MainActor in
+                self?.triggerAutomaticReroute(fromGcj02: gcj)
+            }
+        }
+        tileProcessor.onLog = { [weak self] msg in
+            Task { @MainActor in
+                self?.appendLog(msg, category: "NAV")
+            }
+        }
+        previewServer.onReady = { [weak self] actualPort in
+            Task { @MainActor in
+                guard let self else { return }
+                self.activeHttpPort = actualPort
+                self.isPreviewServerRunning = true
+                self.refreshLocalIP()
+            }
+        }
+        previewServer.onSelectTheme = { [weak self] theme in
+            Task { @MainActor in
+                self?.selectedTheme = theme
+                self?.appendLog("通过 HTTP 预览页切换主题：\(theme.displayName)", category: "HTTP")
+            }
+        }
+        previewServer.onSetDemoMode = { [weak self] enabled in
+            Task { @MainActor in
+                self?.isDemoMode = enabled
+                self?.appendLog("通过 HTTP 预览页切换模拟骑行：\(enabled ? "开" : "关")", category: "HTTP")
+            }
+        }
+        previewServer.onAction = { [weak self] action in
+            Task { @MainActor in
+                guard let self else { return }
+                if action == "zero_lean" {
+                    self.zeroLeanAngle()
+                } else if action == "reset_trip" {
+                    self.resetTrip()
+                } else if action == "toggle_demo_nav" {
+                    if !self.isDemoMode {
+                        self.isDemoMode = true
+                    }
+                    self.demoNavigationEnabled.toggle()
+                } else if action == "toggle_demo_tpms" {
+                    if !self.isDemoMode {
+                        self.isDemoMode = true
+                    }
+                    self.demoTirePressureEnabled.toggle()
+                }
+            }
+        }
+        previewServer.onRequestLogs = { [weak self] in
+            guard let self else { return "" }
+            let stats = self.streamer.stats
+            let wifi = LocalNetworkAddress.wifiIPv4() ?? "未连接"
+            let allIPs = LocalNetworkAddress.allIPv4().joined(separator: ", ")
+            return self.logStore.buildExportText(metadata: [
+                ("应用", "NinebotDash"),
+                ("本机 Wi-Fi (en0)", wifi),
+                ("全部活跃 IPv4", allIPs.isEmpty ? "无" : allIPs),
+                ("九号目标 IP", "\(stats.targetIP) (UDP 5012/5013)"),
+                ("推流状态", "\(stats.statusText) · 帧=\(stats.framesSent) · 包=\(stats.packetsSent)")
+            ])
+        }
+    }
+
+    func appendLog(_ message: String, category: String = "APP") {
+        let line = logStore.append(message, category: category)
+        let displayLine = redactDiagnosticLogs ? DiagnosticLogSanitizer.redact(line) : line
+        logs.append(displayLine)
+        if logs.count > 1500 {
+            logs.removeFirst(logs.count - 1500)
+        }
+    }
+
+    // MARK: - Amap Cycling Navigation Controls
+
+    var isNavigationActive: Bool {
+        navHUDState.status == .navigating
+            || navHUDState.status == .rerouting
+            || navHUDState.status == .planning
+    }
+
+    var navigationSummaryLine: String {
+        switch navHUDState.status {
+        case .planning:
+            return "正在规划\(navTravelMode.displayName)路线…"
+        case .rerouting:
+            return "已偏航 · 正在重新规划路线…"
+        case .arrived:
+            return "已到达目的地"
+        case .navigating:
+            let safeRemDist = navHUDState.remainingDistanceMeters.isFinite ? max(0.0, min(navHUDState.remainingDistanceMeters, 1e8)) : 0.0
+            let safeRemDur = navHUDState.remainingDurationSeconds.isFinite ? max(0.0, min(navHUDState.remainingDurationSeconds, 1e7)) : 0.0
+            let safeTurnDist = navHUDState.nextTurnDistanceMeters.isFinite ? max(0.0, min(navHUDState.nextTurnDistanceMeters, 1e8)) : 0.0
+            let remDist = safeRemDist >= 1000.0
+                ? String(format: "%.1f 公里", safeRemDist / 1000.0)
+                : "\(max(10, Int((safeRemDist / 10.0).rounded()) * 10)) 米"
+            let remMin = max(1, Int(ceil(safeRemDur / 60.0)))
+            let nextAction = navHUDState.maneuver.shortChineseAction
+            let turnDist = safeTurnDist >= 1000.0
+                ? String(format: "%.1f 公里", safeTurnDist / 1000.0)
+                : "\(max(5, Int((safeTurnDist / 5.0).rounded()) * 5)) 米"
+            return "剩余 \(remDist) · 约 \(remMin) 分钟 · \(turnDist)后\(nextAction)"
+        default:
+            return amapKeyConfigured ? "已就绪 · 点击搜索目的地开始骑行导航" : "请先配置您自己的高德地图 Key"
+        }
+    }
+
+    func clearNavigationMessages() {
+        navErrorMessage = nil
+        navInfoMessage = nil
+    }
+
+    func cancelNavigationSearch(clearResults: Bool) {
+        navSearchRequestID &+= 1
+        activeSearchTask?.cancel()
+        activeSearchTask = nil
+        isSearchingNavPOI = false
+        if clearResults {
+            navSearchResults = []
+        }
+    }
+
+    private func loadStoredNavigationConfig() {
+        let d = UserDefaults.standard
+        if let savedMode = d.string(forKey: "nd_nav_travel_mode"),
+           let mode = NavigationTravelMode(rawValue: savedMode) {
+            navTravelMode = mode
+            navEngine.setTravelMode(mode)
+        }
+        if d.object(forKey: "nd_nav_dark_map") != nil {
+            navDarkMapBackdropEnabled = d.bool(forKey: "nd_nav_dark_map")
+        }
+        if d.object(forKey: "nd_nav_simple_mode") != nil {
+            navSimpleModeEnabled = d.bool(forKey: "nd_nav_simple_mode")
+        }
+        if let data = d.data(forKey: "nd_nav_recent_pois"),
+           let decoded = try? JSONDecoder().decode([NavigationPOI].self, from: data) {
+            // Strip any legacy search-time straight-line distance from recent entries
+            navRecentDestinations = decoded.map {
+                NavigationPOI(
+                    id: $0.id,
+                    name: $0.name,
+                    address: $0.address,
+                    district: $0.district,
+                    coordinate: $0.coordinate,
+                    distanceMeters: nil
+                )
+            }
+        }
+        if let key = try? credentialStore.loadAmapKey(), !key.isEmpty {
+            storedAmapKey = key
+            amapKeyConfigured = true
+            amapKeyMasked = AmapKeyRedactor.mask(key)
+        }
+    }
+
+    private func uiMessageForNavError(_ error: Error, fallback: String) -> String {
+        if let amapErr = error as? AmapNavigationError, let msg = amapErr.errorDescription {
+            return msg
+        }
+        return fallback
+    }
+
+    private func diagnosticCategoryForNavError(_ error: Error) -> String {
+        if let amapErr = error as? AmapNavigationError {
+            return amapErr.diagnosticCategory
+        }
+        return "unexpected_error"
+    }
+
+    func saveAndValidateAmapKey(_ rawKey: String, completion: ((Bool) -> Void)? = nil) {
+        let cleaned = AmapWebServiceClient.normalizedKey(rawKey)
+        navErrorMessage = nil
+        navInfoMessage = nil
+        guard AmapWebServiceClient.isPlausibleKey(cleaned) else {
+            navErrorMessage = "高德地图 Key 格式无效，请确认已完整复制"
+            completion?(false)
+            return
+        }
+        amapKeyMutationID &+= 1
+        let mutationID = amapKeyMutationID
+        activeKeyValidationTask?.cancel()
+        isValidatingAmapKey = true
+
+        activeKeyValidationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await amapClient.validateKey(cleaned)
+                guard !Task.isCancelled, self.amapKeyMutationID == mutationID else { return }
+                do {
+                    try credentialStore.saveAmapKey(cleaned)
+                } catch {
+                    guard self.amapKeyMutationID == mutationID else { return }
+                    self.isValidatingAmapKey = false
+                    self.navErrorMessage = "保存高德地图 Key 失败，请稍后重试"
+                    self.appendLog("高德地图 Key 本机保存失败（storage_write_error）", category: "NAV")
+                    completion?(false)
+                    return
+                }
+                guard self.amapKeyMutationID == mutationID else { return }
+                storedAmapKey = cleaned
+                amapKeyConfigured = true
+                amapKeyMasked = AmapKeyRedactor.mask(cleaned)
+                pipeline.update(amapKey: cleaned)
+                tileProcessor.clearCache()
+                isValidatingAmapKey = false
+                navInfoMessage = "高德地图 Key 验证通过并已加密保存"
+                appendLog("高德地图 Key 验证通过并已加密保存", category: "NAV")
+                completion?(true)
+            } catch is CancellationError {
+                guard self.amapKeyMutationID == mutationID else { return }
+                self.isValidatingAmapKey = false
+                completion?(false)
+            } catch {
+                guard self.amapKeyMutationID == mutationID else { return }
+                isValidatingAmapKey = false
+                navErrorMessage = uiMessageForNavError(error, fallback: "高德地图 Key 验证失败，请稍后重试")
+                appendLog("高德地图 Key 验证失败（code=\(diagnosticCategoryForNavError(error))）", category: "NAV")
+                completion?(false)
+            }
+        }
+    }
+
+    func clearAmapKey() {
+        amapKeyMutationID &+= 1
+        activeKeyValidationTask?.cancel()
+        activeKeyValidationTask = nil
+        isValidatingAmapKey = false
+        cancelNavigationSearch(clearResults: true)
+        stopNavigation()
+
+        do {
+            try credentialStore.deleteAmapKey()
+        } catch {
+            navErrorMessage = "清除本机高德地图 Key 失败，请稍后重试"
+            appendLog("清除高德地图 Key 失败（storage_delete_error）", category: "NAV")
+            return
+        }
+
+        storedAmapKey = ""
+        amapKeyConfigured = false
+        amapKeyMasked = "(未配置)"
+        navErrorMessage = nil
+        navInfoMessage = "已清除本机保存的高德地图 Key"
+        pipeline.update(amapKey: "")
+        tileProcessor.clearCache()
+        appendLog("已清除本机保存的高德地图 Key", category: "NAV")
+    }
+
+    func searchNavigationSuggestions(_ keywords: String) {
+        let key = storedAmapKey
+        guard !key.isEmpty else { return }
+        let trimmed = keywords.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            cancelNavigationSearch(clearResults: true)
+            return
+        }
+        navSearchRequestID &+= 1
+        let reqID = navSearchRequestID
+        activeSearchTask?.cancel()
+        let near = currentRiderGcj02()
+        isSearchingNavPOI = true
+        navErrorMessage = nil
+
+        activeSearchTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let list = try await amapClient.searchInputTips(key: key, keywords: trimmed, nearGcj02: near)
+                guard !Task.isCancelled, self.navSearchRequestID == reqID, !self.storedAmapKey.isEmpty else { return }
+                navSearchResults = list
+                isSearchingNavPOI = false
+            } catch is CancellationError {
+                guard self.navSearchRequestID == reqID else { return }
+                isSearchingNavPOI = false
+            } catch {
+                guard self.navSearchRequestID == reqID else { return }
+                isSearchingNavPOI = false
+                navErrorMessage = uiMessageForNavError(error, fallback: "地点联想失败，请稍后重试")
+            }
+        }
+    }
+
+    func searchNavigationPlaces(_ keywords: String) {
+        let key = storedAmapKey
+        guard !key.isEmpty else {
+            navErrorMessage = "请先配置高德地图 Key"
+            return
+        }
+        let trimmed = keywords.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            cancelNavigationSearch(clearResults: true)
+            return
+        }
+        navSearchRequestID &+= 1
+        let reqID = navSearchRequestID
+        activeSearchTask?.cancel()
+        let near = currentRiderGcj02()
+        isSearchingNavPOI = true
+        navErrorMessage = nil
+        navInfoMessage = nil
+
+        activeSearchTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let list = try await amapClient.searchPlaceText(key: key, keywords: trimmed, nearGcj02: near)
+                guard !Task.isCancelled, self.navSearchRequestID == reqID, !self.storedAmapKey.isEmpty else { return }
+                navSearchResults = list
+                isSearchingNavPOI = false
+                if list.isEmpty {
+                    navErrorMessage = "未搜索到相关地点，请换个关键词试试"
+                }
+            } catch is CancellationError {
+                guard self.navSearchRequestID == reqID else { return }
+                isSearchingNavPOI = false
+            } catch {
+                guard self.navSearchRequestID == reqID else { return }
+                isSearchingNavPOI = false
+                navErrorMessage = uiMessageForNavError(error, fallback: "地点搜索失败，请稍后重试")
+                appendLog("高德地点搜索失败（code=\(diagnosticCategoryForNavError(error))）", category: "NAV")
+            }
+        }
+    }
+
+    func startNavigation(to poi: NavigationPOI, autoSwitchTheme: Bool) {
+        let key = storedAmapKey
+        guard !key.isEmpty else {
+            navErrorMessage = "请先配置高德地图 Key"
+            return
+        }
+        guard let originGcj = currentRiderGcj02() else {
+            navErrorMessage = "暂未获取到当前位置，请确认已开启定位权限并等待定位成功"
+            appendLog("发起导航失败：尚无有效 GPS 坐标", category: "NAV")
+            return
+        }
+
+        cancelNavigationSearch(clearResults: false)
+        activeRouteTask?.cancel()
+        navSessionID &+= 1
+        navRouteRequestID &+= 1
+        let sessionID = navSessionID
+        let reqID = navRouteRequestID
+        let mode = navTravelMode
+
+        activeDestinationPOI = poi
+        navErrorMessage = nil
+        navInfoMessage = nil
+        isPlanningNavRoute = true
+        isReroutingInFlight = false
+        navEngine.markPlanning(destinationName: poi.name, mode: mode)
+        navHUDState = NavigationHUDState(status: .planning, travelMode: mode, destinationName: poi.name)
+        if autoSwitchTheme {
+            if !selectedTheme.capabilities.supportsNavigation {
+                selectedTheme = .navHud
+            }
+            if isDemoMode {
+                isDemoMode = false
+            }
+        }
+
+        activeRouteTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let route = try await amapClient.planCyclingRoute(
+                    key: key,
+                    originGcj02: originGcj,
+                    destinationGcj02: poi.coordinate,
+                    destinationName: poi.name,
+                    mode: mode
+                )
+                guard !Task.isCancelled,
+                      self.navSessionID == sessionID,
+                      self.navRouteRequestID == reqID,
+                      !self.storedAmapKey.isEmpty,
+                      !self.isDemoMode else { return }
+                navEngine.startRoute(route, at: ProcessInfo.processInfo.systemUptime, isReroute: false)
+                recordRecentDestination(poi)
+                isPlanningNavRoute = false
+                navSearchResults = []
+                navInfoMessage = "路线已就绪：\(poi.name)"
+                appendLog(
+                    String(
+                        format: "高德%@规划成功：%@ | 总距=%.0fm | 耗时=%.0fs | 分段=%d",
+                        mode.displayName, poi.name, route.totalDistanceMeters, route.totalDurationSeconds, route.steps.count
+                    ),
+                    category: "NAV"
+                )
+            } catch is CancellationError {
+                guard self.navSessionID == sessionID, self.navRouteRequestID == reqID else { return }
+                self.isPlanningNavRoute = false
+            } catch {
+                guard self.navSessionID == sessionID, self.navRouteRequestID == reqID else { return }
+                navEngine.markPlanningFailed()
+                if navEngine.currentRoute == nil {
+                    activeDestinationPOI = nil
+                    navHUDState = NavigationHUDState(status: .error, travelMode: mode)
+                }
+                isPlanningNavRoute = false
+                navErrorMessage = uiMessageForNavError(error, fallback: "骑行路线规划失败，请稍后重试")
+                appendLog("高德骑行算路失败（code=\(diagnosticCategoryForNavError(error))）", category: "NAV")
+            }
+        }
+    }
+
+    func stopNavigation() {
+        navSessionID &+= 1
+        navRouteRequestID &+= 1
+        activeRouteTask?.cancel()
+        activeRouteTask = nil
+        activeDestinationPOI = nil
+        navEngine.stopNavigation()
+        tileProcessor.clearCache()
+        pipeline.resetFrameGate()
+        navHUDState = NavigationHUDState(travelMode: navTravelMode)
+        isPlanningNavRoute = false
+        isReroutingInFlight = false
+        navInfoMessage = nil
+        appendLog("已结束高德骑行导航", category: "NAV")
+    }
+
+    private func handleNavigationArrived(destinationName: String) {
+        let label = destinationName.isEmpty ? "目的地" : "「\(destinationName)」"
+        appendLog("已到达终点\(label)，已自动停止导航", category: "NAV")
+        // Do not clobber a brand-new route planning session started before this MainActor task ran.
+        guard navEngine.currentStatus == .idle && navEngine.currentRoute == nil && !isPlanningNavRoute else {
+            return
+        }
+        navSessionID &+= 1
+        navRouteRequestID &+= 1
+        activeRouteTask?.cancel()
+        activeRouteTask = nil
+        activeDestinationPOI = nil
+        tileProcessor.clearCache()
+        pipeline.resetFrameGate()
+        navHUDState = NavigationHUDState(travelMode: navTravelMode)
+        isPlanningNavRoute = false
+        isReroutingInFlight = false
+        navInfoMessage = "已到达\(label)，导航已自动结束"
+    }
+
+    func clearRecentNavDestinations() {
+        navRecentDestinations = []
+        UserDefaults.standard.removeObject(forKey: "nd_nav_recent_pois")
+    }
+
+    private func triggerAutomaticReroute(fromGcj02 originGcj: NavigationGeoPoint) {
+        let key = storedAmapKey
+        guard !isReroutingInFlight,
+              !isPlanningNavRoute,
+              !isDemoMode,
+              !key.isEmpty,
+              let current = navEngine.currentRoute else { return }
+
+        navRouteRequestID &+= 1
+        let sessionID = navSessionID
+        let reqID = navRouteRequestID
+        isReroutingInFlight = true
+        appendLog("检测到偏航，自动重新规划至「\(current.destinationName)」", category: "NAV")
+
+        activeRouteTask?.cancel()
+        activeRouteTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let route = try await amapClient.planCyclingRoute(
+                    key: key,
+                    originGcj02: originGcj,
+                    destinationGcj02: current.destination,
+                    destinationName: current.destinationName,
+                    mode: current.travelMode
+                )
+                guard !Task.isCancelled,
+                      self.navSessionID == sessionID,
+                      self.navRouteRequestID == reqID,
+                      !self.storedAmapKey.isEmpty,
+                      !self.isDemoMode,
+                      self.navEngine.currentRoute != nil else { return }
+                navEngine.startRoute(route, at: ProcessInfo.processInfo.systemUptime, isReroute: true)
+                isReroutingInFlight = false
+                appendLog(String(format: "偏航重算成功：新距离=%.0fm", route.totalDistanceMeters), category: "NAV")
+            } catch is CancellationError {
+                guard self.navSessionID == sessionID, self.navRouteRequestID == reqID else { return }
+                self.isReroutingInFlight = false
+            } catch {
+                guard self.navSessionID == sessionID, self.navRouteRequestID == reqID else { return }
+                if self.navEngine.currentRoute != nil {
+                    navEngine.markRerouteFailed()
+                }
+                isReroutingInFlight = false
+                appendLog("偏航重算失败（保留原路线等待恢复，code=\(diagnosticCategoryForNavError(error))）", category: "NAV")
+            }
+        }
+    }
+
+    private func currentRiderGcj02() -> NavigationGeoPoint? {
+        guard let coord = sensorProvider.latestCoordinate else { return nil }
+        return GeoCoordMath.wgs84ToGcj02(
+            NavigationGeoPoint(latitude: coord.latitude, longitude: coord.longitude)
+        )
+    }
+
+    private func recentDedupKey(_ poi: NavigationPOI) -> String {
+        let trimmedID = poi.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedID.isEmpty && !trimmedID.hasPrefix("replan_") && !trimmedID.hasPrefix("tip_") && !trimmedID.hasPrefix("poi_") {
+            return "id:\(trimmedID)"
+        }
+        return String(format: "geo:%.4f,%.4f|%@", poi.coordinate.latitude, poi.coordinate.longitude, poi.name)
+    }
+
+    private func recordRecentDestination(_ poi: NavigationPOI) {
+        let sanitized = NavigationPOI(
+            id: poi.id,
+            name: poi.name,
+            address: poi.address,
+            district: poi.district,
+            coordinate: poi.coordinate,
+            distanceMeters: nil
+        )
+        let targetKey = recentDedupKey(sanitized)
+        var list = navRecentDestinations.filter { recentDedupKey($0) != targetKey }
+        list.insert(sanitized, at: 0)
+        if list.count > 8 {
+            list = Array(list.prefix(8))
+        }
+        navRecentDestinations = list
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: "nd_nav_recent_pois")
+        }
+    }
+
+    private func handleObservedVehiclePowerState(isOn: Bool, triggerReason: String) {
+        let prevOn = lastObservedVehiclePoweredOn
+        lastObservedVehiclePoweredOn = isOn
+        if !isOn && stoppedByDashboardExitForWiFiKey != nil {
+            confirmedPowerOffSinceDashboardExit = true
+        }
+        if prevOn == false && isOn {
+            stoppedByDashboardExitForWiFiKey = nil
+            confirmedPowerOffSinceDashboardExit = false
+            lastIdle5013Reachable = nil
+            autoTriggeredForWiFiKey = nil
+            lastBlockedAutoTriggerLogKey = nil
+            if dashboardModel.brand == .ninebot && hasEverConnectedBLE && autoConnectAndCastOnDashboardWiFi && !isStreamingToNinebot {
+                evaluateDashboardWiFiAutoTrigger(reason: triggerReason)
+            }
+        }
+    }
+
+    /// Lightweight single-shot UDP 5013 heartbeat probe while idle after 0xFF dashboard exit.
+    /// Closes socket immediately after at most 300ms so port 5013 is never held.
+    private func probeIdleDashboard5013(targetIP: String, counter: UInt32) {
+        idle5013ProbeQueue.async { [weak self] in
+            let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+            guard fd >= 0 else { return }
+            defer { Darwin.close(fd) }
+
+            var reuse: Int32 = 1
+            _ = Darwin.setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+            _ = Darwin.setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &reuse, socklen_t(MemoryLayout<Int32>.size))
+            var tv = timeval(tv_sec: 0, tv_usec: 300_000)
+            _ = Darwin.setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+
+            var localAddr = sockaddr_in()
+            localAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            localAddr.sin_family = sa_family_t(AF_INET)
+            localAddr.sin_port = NinebotPacketizer.controlPort.bigEndian
+            localAddr.sin_addr = in_addr(s_addr: INADDR_ANY)
+            let bindResult = withUnsafePointer(to: &localAddr) { ptr in
+                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                    Darwin.bind(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            if bindResult != 0 {
+                localAddr.sin_port = 0
+                _ = withUnsafePointer(to: &localAddr) { ptr in
+                    ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                        Darwin.bind(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
+                }
+            }
+
+            var dst = sockaddr_in()
+            dst.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            dst.sin_family = sa_family_t(AF_INET)
+            dst.sin_port = NinebotPacketizer.controlPort.bigEndian
+            guard Darwin.inet_pton(AF_INET, targetIP, &dst.sin_addr) == 1 else { return }
+
+            let pkt = NinebotPacketizer.makeHeartbeat(counter: counter)
+            let sentAt = ProcessInfo.processInfo.systemUptime
+            let sentLen = pkt.withUnsafeBytes { rawBuf -> Int in
+                guard let base = rawBuf.baseAddress else { return -1 }
+                return withUnsafePointer(to: &dst) { dstPtr in
+                    dstPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                        Darwin.sendto(fd, base, pkt.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
+                }
+            }
+            guard sentLen == pkt.count else { return }
+
+            var recvBuf = [UInt8](repeating: 0, count: 128)
+            let recvLen = Darwin.recv(fd, &recvBuf, recvBuf.count, 0)
+            let rttMs = (ProcessInfo.processInfo.systemUptime - sentAt) * 1000.0
+            let reachable: Bool
+            let replyDesc: String
+            if recvLen > 0 {
+                let data = Data(recvBuf.prefix(recvLen))
+                if let echoCtr = NinebotPacketizer.parseHeartbeatReply(data) {
+                    reachable = true
+                    replyDesc = String(format: "ctr=%u, RTT=%.1fms", echoCtr, rttMs)
+                } else {
+                    reachable = false
+                    replyDesc = "非心跳回包(\(recvLen)B)"
+                }
+            } else {
+                reachable = false
+                replyDesc = "无回应"
+            }
+
+            Task { @MainActor [weak self] in
+                guard let self,
+                      self.dashboardModel.brand == .ninebot,
+                      !self.isStreamingToNinebot,
+                      self.stoppedByDashboardExitForWiFiKey != nil,
+                      self.hasEverConnectedBLE,
+                      self.autoConnectAndCastOnDashboardWiFi else { return }
+                let prev = self.lastIdle5013Reachable
+                self.lastIdle5013Reachable = reachable
+                if !reachable {
+                    if prev == nil || prev == true {
+                        self.appendLog("0xFF 退屏后 5013 探活：仪表已休眠(\(replyDesc))", category: "NINEBOT")
+                    }
+                    return
+                }
+                // `false -> true` transition: dashboard projection service rebooted and came back online!
+                if prev == false {
+                    self.appendLog("0xFF 退屏后 5013 探活：仪表已重新上线(\(replyDesc))", category: "NINEBOT")
+                    // Guard against handlebar manual exit when DIS 0x01:0xB2 is supported:
+                    // only fast-wake on 5013 recovery once power-off/lock was confirmed via DIS 0x01:0xB2.
+                    let allowFastWake = (self.bleTelemetry.disStatusRaw == nil) || self.confirmedPowerOffSinceDashboardExit
+                    if allowFastWake {
+                        self.stoppedByDashboardExitForWiFiKey = nil
+                        self.confirmedPowerOffSinceDashboardExit = false
+                        self.lastIdle5013Reachable = nil
+                        self.autoTriggeredForWiFiKey = nil
+                        self.lastBlockedAutoTriggerLogKey = nil
+                        self.evaluateDashboardWiFiAutoTrigger(reason: "车机 5013 重启上线")
+                    }
+                }
+            }
+        }
+    }
+}
+#endif

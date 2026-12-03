@@ -119,7 +119,7 @@ final class CarPlayAudio {
                 let session = AVAudioSession.sharedInstance()
                 let needsDuplexCategory = microphone != nil || Self.hasSpeakerOverride
                 var options: AVAudioSession.CategoryOptions = needsDuplexCategory ? [.defaultToSpeaker] : []
-                if BackgroundKeepAlive.holdsAudioSession { options.insert(.mixWithOthers) }
+                if CWBackgroundKeepAlive.holdsAudioSession { options.insert(.mixWithOthers) }
                 let category: AVAudioSession.Category = needsDuplexCategory ? .playAndRecord : .playback
                 if session.category != category || session.mode != .default || session.categoryOptions != options {
                     try session.setCategory(category, mode: .default, options: options)
@@ -256,7 +256,7 @@ final class CarPlayAudio {
     private static func deactivateSessionIfIdle(releaseSpeakerOverride: Bool = false) {
         guard playingStreams == 0 else { return }
         let session = AVAudioSession.sharedInstance()
-        let keepAlive = BackgroundKeepAlive.holdsAudioSession
+        let keepAlive = CWBackgroundKeepAlive.holdsAudioSession
         if hasSpeakerOverride {
             // A CarPlay audio format change tears down the old RTP stream. Keep the
             // output route through that replacement so iOS does not renegotiate again.

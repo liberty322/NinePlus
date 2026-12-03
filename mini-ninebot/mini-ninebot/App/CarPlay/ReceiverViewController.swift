@@ -316,7 +316,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let inlineVideoContainer = UIView()
     private var inlineVideoConstraints: [NSLayoutConstraint] = []
     private lazy var pictureInPicture = CarPlayPictureInPicture(surface: videoSurface)
-    private let keepAlive = BackgroundKeepAlive()
+    private let keepAlive = CWBackgroundKeepAlive()
     private let keepAliveSwitch = UISwitch()
     private let headUnitOutput = ChoiceMenu(items: HeadUnitOutput.menuOrder.map(\.title), wrapsTitle: true)
     private enum HeadUnitOutput: Int {

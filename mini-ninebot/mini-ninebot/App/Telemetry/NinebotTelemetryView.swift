@@ -2,162 +2,244 @@
 //  NinebotTelemetryView.swift
 //  mini-ninebot
 //
-//  「记录」页：蓝牙遥测仪表。数据全部来自车辆 BLE，不依赖 GPS。
+//  数据与连接逻辑 100% 由 NinebotDash 的 DashboardController 提供
+//  （App/DashApp/DashboardController.swift 原样移植，未做任何改动）。
+//  本文件只负责排版与「投屏出口三选一」的互斥切换。
 //
 
 import SwiftUI
+import UIKit
 
-// MARK: - 通用卡片
+// MARK: - 投屏出口
 
-struct NinebotDashCard<Content: View>: View {
-    let title: String
-    let systemImage: String
-    var accessory: AnyView?
-    @ViewBuilder var content: Content
+enum NinebotCastOutput: String, CaseIterable, Identifiable {
+    case off
+    case instrument
+    case carPlay
 
-    init(
-        title: String,
-        systemImage: String,
-        accessory: AnyView? = nil,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.title = title
-        self.systemImage = systemImage
-        self.accessory = accessory
-        self.content = content()
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "关闭"
+        case .instrument: return "仪表投屏"
+        case .carPlay: return "CarPlay"
+        }
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                if let accessory {
-                    accessory
-                }
-            }
-            content
+    var detail: String {
+        switch self {
+        case .off: return "只在本机看仪表"
+        case .instrument: return "推流到车机屏幕"
+        case .carPlay: return "在本机运行 CarPlay"
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
-        )
+    }
+
+    var systemImage: String {
+        switch self {
+        case .off: return "iphone"
+        case .instrument: return "rectangle.on.rectangle"
+        case .carPlay: return "car.fill"
+        }
     }
 }
 
-// MARK: - 主页面
+// MARK: - 页面
 
 struct NinebotTelemetryView: View {
-    @StateObject private var engine = NinebotDashEngine()
+    @StateObject private var controller = DashboardController()
 
+    @State private var castOutput: NinebotCastOutput = .off
+    @State private var previewImage: CGImage?
     @State private var showPairing = false
-    @State private var revealKey = false
-    @State private var showLogs = false
     @State private var showCarPlay = false
+    @State private var showLogs = false
+    @State private var revealKey = false
+    @State private var manualSN = ""
+    @State private var manualKey = ""
+    @State private var manualName = ""
+    @State private var speedHistory: [Double] = []
+    @State private var scanning = false
+
+    private let accent = Color(red: 0.13, green: 0.82, blue: 0.28)
+
+    private var telemetry: VehicleBLETelemetry { controller.bleTelemetry }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
                 connectionCard
-                if engine.isConnected || !engine.speedHistory.isEmpty {
-                    telemetryCard
-                    instrumentCard
-                }
+                telemetryCard
+                castCard
                 credentialCard
                 logCard
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.bottom, 28)
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("遥测")
         .navigationBarTitleDisplayMode(.inline)
         .scrollIndicators(.hidden)
-        .sheet(isPresented: $showPairing) {
-            NinebotPairingSheet { sn, key, name in
-                engine.applyPairedCredential(sn: sn, key: key, name: name)
+        .onAppear {
+            controller.onPreviewImage = { image in previewImage = image }
+            if castOutput == .instrument, !controller.isStreamingToNinebot {
+                controller.startNinebotStreaming()
             }
         }
-        .onChange(of: engine.castOutput) { _, newValue in
-            showCarPlay = (newValue == .carPlay)
+        .onChange(of: controller.bleTelemetry.speedKmh) { _, newValue in
+            guard let speed = newValue else { return }
+            speedHistory.append(speed)
+            if speedHistory.count > 60 { speedHistory.removeFirst(speedHistory.count - 60) }
         }
-        .fullScreenCover(isPresented: $showCarPlay, onDismiss: { engine.endCarPlay() }) {
+        .onChange(of: castOutput) { _, newValue in
+            apply(castOutput: newValue)
+        }
+        .sheet(isPresented: $showPairing) {
+            NinebotPairingSheet { sn, key, name in
+                manualSN = sn
+                manualKey = key
+                manualName = name
+                controller.saveBLECredentials(
+                    NinebotBLECredentials(sn: sn, bleKeyHex: key, preferredDeviceName: name)
+                )
+            }
+        }
+        .fullScreenCover(isPresented: $showCarPlay, onDismiss: {
+            if castOutput == .carPlay { castOutput = .off }
+        }) {
             NinebotCarPlayHost { showCarPlay = false }
                 .ignoresSafeArea()
         }
     }
 
-    // MARK: 连接
+    // MARK: 出口切换（互斥）
+
+    private func apply(castOutput output: NinebotCastOutput) {
+        switch output {
+        case .off:
+            if controller.isStreamingToNinebot { controller.stopNinebotStreaming() }
+            showCarPlay = false
+        case .instrument:
+            showCarPlay = false
+            if !controller.isStreamingToNinebot { controller.startNinebotStreaming() }
+        case .carPlay:
+            // 与仪表投屏互斥：先停掉车机推流，再进 CarPlay
+            if controller.isStreamingToNinebot {
+                controller.stopNinebotStreaming(sendBLEStop: true, recordManualStop: false)
+            }
+            showCarPlay = true
+        }
+    }
+
+    // MARK: 车辆连接
 
     private var connectionCard: some View {
-        NinebotDashCard(
-            title: "车辆连接",
-            systemImage: "antenna.radiowaves.left.and.right",
-            accessory: AnyView(statusChip)
-        ) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
+        NinebotCard(title: "车辆连接", systemImage: "antenna.radiowaves.left.and.right", accessory: AnyView(statusChip)) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
                     Image(systemName: "car.side.fill")
                         .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(engine.isConnected ? themeAccent : Color.secondary)
+                        .foregroundStyle(controller.bleState.isConnected ? accent : Color.secondary)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(engine.sn.isEmpty ? "未绑定车辆" : engine.sn)
+                        Text(controller.bleCredentials?.sn ?? "未绑定车辆")
                             .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        Text(engine.adapterLabel)
+                        Text(controller.bleState.statusText)
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
+                            .lineLimit(2)
                     }
                     Spacer()
                 }
 
-                if engine.isConnected {
-                    HStack(spacing: 8) {
-                        Button(role: .destructive) {
-                            engine.disconnect()
-                        } label: {
-                            Label("断开", systemImage: "xmark.circle")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button {
-                            showPairing = true
-                        } label: {
-                            Label("重新配对", systemImage: "arrow.triangle.2.circlepath")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .font(.system(size: 13, weight: .medium))
-                } else {
+                HStack(spacing: 8) {
                     Button {
-                        engine.connect()
+                        controller.toggleBLEConnection()
                     } label: {
-                        Label("连接车辆", systemImage: "bolt.horizontal.circle.fill")
-                            .frame(maxWidth: .infinity)
+                        Label(
+                            controller.bleState.isConnected ? "断开" : "连接车辆",
+                            systemImage: controller.bleState.isConnected ? "xmark.circle" : "bolt.horizontal.circle.fill"
+                        )
+                        .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(themeAccent)
-                    .disabled(!engine.isConfigured)
-                    .font(.system(size: 14, weight: .semibold))
+                    .tint(controller.bleState.isConnected ? .gray : accent)
+                    .disabled(!(controller.bleCredentials?.isConfigured ?? false))
+
+                    Button {
+                        if scanning {
+                            controller.stopBLEScan()
+                        } else {
+                            controller.startBLEScan()
+                        }
+                        scanning.toggle()
+                    } label: {
+                        Label(scanning ? "停止扫描" : "扫描", systemImage: "dot.radiowaves.left.and.right")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .font(.system(size: 14, weight: .semibold))
+
+                if scanning && !controller.discoveredBLEDevices.isEmpty {
+                    VStack(spacing: 6) {
+                        ForEach(controller.discoveredBLEDevices.prefix(6)) { device in
+                            Button {
+                                manualSN = device.name
+                                manualName = device.name
+                                controller.stopBLEScan()
+                                scanning = false
+                            } label: {
+                                HStack {
+                                    Text(device.name)
+                                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                    if device.looksLikeNinebotSN {
+                                        Text("九号")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(accent.opacity(0.16), in: Capsule())
+                                            .foregroundStyle(accent)
+                                    }
+                                    Spacer()
+                                    Text("\(device.rssi) dBm")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(10)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
                 }
 
-                Text(engine.statusLabel)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(2)
+                Divider()
+
+                HStack {
+                    Text("车型档位")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("车型档位", selection: Binding(
+                        get: { controller.vehicleProfile.preset },
+                        set: { preset in
+                            switch preset {
+                            case .scooterGT3Series: controller.updateVehicleProfile(.scooterGT3)
+                            case .mainstreamTwoWheeler: controller.updateVehicleProfile(.defaultTwoWheeler)
+                            case .custom: break
+                            }
+                        }
+                    )) {
+                        Text(NinebotVehicleProfile.Preset.mainstreamTwoWheeler.displayName)
+                            .tag(NinebotVehicleProfile.Preset.mainstreamTwoWheeler)
+                        Text(NinebotVehicleProfile.Preset.scooterGT3Series.displayName)
+                            .tag(NinebotVehicleProfile.Preset.scooterGT3Series)
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                }
             }
         }
     }
@@ -165,94 +247,62 @@ struct NinebotTelemetryView: View {
     private var statusChip: some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(engine.isConnected ? themeAccent : Color.secondary.opacity(0.5))
+                .fill(controller.bleState.isConnected ? accent : Color.secondary.opacity(0.5))
                 .frame(width: 6, height: 6)
-            Text(engine.isConnected ? "已连接" : "未连接")
+            Text(controller.bleState.isConnected ? "已连接" : "未连接")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(engine.isConnected ? themeAccent : .secondary)
+                .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(
-            Capsule().fill(
-                (engine.isConnected ? themeAccent : Color.secondary).opacity(0.12)
-            )
-        )
     }
 
-    // MARK: 遥测
+    // MARK: 实时遥测
 
     private var telemetryCard: some View {
-        NinebotDashCard(title: "实时遥测", systemImage: "gauge.with.dots.needle.67percent") {
-            VStack(spacing: 14) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(engine.speedText)
+        NinebotCard(title: "实时遥测", systemImage: "gauge.with.dots.needle.67percent", accessory: AnyView(speedChip)) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(String(format: "%.0f", telemetry.speedKmh ?? 0))
                         .font(.system(size: 56, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .contentTransition(.numericText())
+                        .foregroundStyle(controller.bleState.isConnected ? accent : Color.secondary)
                     Text("km/h")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(engine.powerText)
-                            .font(.system(size: 17, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                        Text("实时功率")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.tertiary)
-                    }
                 }
 
                 sparkline
                     .frame(height: 34)
 
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3),
-                    spacing: 10
-                ) {
-                    metric("电量", engine.batteryText, "battery.75")
-                    metric("电压", engine.voltageText, "bolt.fill")
-                    metric("续航", engine.rangeText, "point.topleft.down.to.point.bottomright.curvepath")
-                    metric("本程", engine.tripText, "road.lanes")
-                    metric("峰值", String(format: "%.0f W", engine.peakPowerWatts), "chart.line.uptrend.xyaxis")
-                    metric("刷新", String(format: "%.0f Hz", engine.speedPollHz), "waveform.path.ecg")
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 12) {
+                    metric("功率", value: telemetry.powerWatts.map { String(format: "%.0f", $0) } ?? "—", unit: "W")
+                    metric("电量", value: telemetry.batteryPercent.map { "\($0)" } ?? "—", unit: "%")
+                    metric("电压", value: telemetry.packVoltageVolts.map { String(format: "%.1f", $0) } ?? "—", unit: "V")
+                    metric("续航", value: telemetry.preferredRangeKm.map { String(format: "%.1f", $0) } ?? "—", unit: "km")
+                    metric("本次里程", value: telemetry.tripDistanceKm.map { String(format: "%.1f", $0) } ?? "—", unit: "km")
+                    metric("极速", value: telemetry.tripMaxSpeedKmh.map { String(format: "%.0f", $0) } ?? "—", unit: "km/h")
                 }
             }
         }
     }
 
-    private func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: symbol)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-            Text(value)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(title)
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-        )
+    private var speedChip: some View {
+        Text(controller.activeTelemetrySource == .vehicleBLE ? "车辆蓝牙" : "本机")
+            .font(.system(size: 10, weight: .medium))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+            .foregroundStyle(.secondary)
     }
 
     private var sparkline: some View {
         GeometryReader { geo in
-            let values = engine.speedHistory
+            let values = speedHistory
             let maxValue = max(values.max() ?? 1, 1)
-            let stepX = values.count > 1 ? geo.size.width / CGFloat(values.count - 1) : geo.size.width
-
             Path { path in
+                guard values.count > 1 else { return }
                 for (index, value) in values.enumerated() {
-                    let x = CGFloat(index) * stepX
+                    let x = geo.size.width * CGFloat(index) / CGFloat(values.count - 1)
                     let y = geo.size.height * (1 - CGFloat(value / maxValue))
                     if index == 0 {
                         path.move(to: CGPoint(x: x, y: y))
@@ -261,204 +311,232 @@ struct NinebotTelemetryView: View {
                     }
                 }
             }
-            .stroke(themeAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            .stroke(accent.opacity(0.75), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
         }
+    }
+
+    private func metric(_ title: String, value: String, unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value)
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                Text(unit)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: 仪表与投屏
 
-    private var instrumentCard: some View {
-        NinebotDashCard(title: "仪表与投屏", systemImage: "rectangle.on.rectangle") {
+    private var castCard: some View {
+        NinebotCard(title: "仪表与投屏", systemImage: "rectangle.on.rectangle", accessory: AnyView(EmptyView())) {
             VStack(alignment: .leading, spacing: 14) {
                 preview
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("主题")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
-                            ForEach(DashboardTheme.allCases) { item in
-                                themeChip(item)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
-                    .scrollIndicators(.hidden)
-                }
-
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("车机屏幕")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
-                        Picker("", selection: $engine.screenModel) {
-                            ForEach(NinebotDashboardModel.allCases) { model in
-                                Text(model.shortBadge).tag(model)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("投屏方式")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(NinebotCastOutput.allCases) { output in
-                            castButton(output)
-                        }
-                    }
-                }
-
-                if engine.castOutput == .instrument {
-                    HStack(spacing: 6) {
-                        TextField("车机 IP", text: $engine.targetIP)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 13, design: .monospaced))
-                            .keyboardType(.numbersAndPunctuation)
-                            .autocorrectionDisabled()
-                    }
-                    HStack(spacing: 12) {
-                        Text(String(format: "%.0f fps", engine.streamStats.currentFps))
-                        Text(String(format: "%.0f kbps", engine.streamStats.currentKbps))
-                        Text("\(engine.streamStats.framesSent) 帧")
-                        Spacer()
-                        Text(engine.streamStats.statusText)
-                            .lineLimit(1)
-                    }
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private var preview: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black)
-            if let image = engine.previewImage {
-                Image(decorative: image, scale: 1)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            } else {
-                VStack(spacing: 6) {
-                    Image(systemName: "speedometer")
-                        .font(.system(size: 22))
-                    Text("连接后显示仪表预览")
-                        .font(.system(size: 11))
-                }
-                .foregroundStyle(.white.opacity(0.35))
-            }
-        }
-        .aspectRatio(CGFloat(engine.screenModel.width) / CGFloat(engine.screenModel.height), contentMode: .fit)
-    }
-
-    private func themeChip(_ item: DashboardTheme) -> some View {
-        let selected = engine.theme == item
-        return Button {
-            engine.theme = item
-        } label: {
-            Text(item.displayName)
-                .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule().fill(
-                        selected ? themeAccent.opacity(0.16) : Color.primary.opacity(0.05)
-                    )
-                )
-                .overlay(
-                    Capsule().strokeBorder(
-                        selected ? themeAccent.opacity(0.6) : Color.clear,
-                        lineWidth: 1
-                    )
-                )
-                .foregroundStyle(selected ? themeAccent : Color.primary)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func castButton(_ output: NinebotCastOutput) -> some View {
-        let selected = engine.castOutput == output
-        return Button {
-            engine.setCastOutput(output)
-        } label: {
-            VStack(spacing: 4) {
-                Image(systemName: output.systemImage)
-                    .font(.system(size: 15))
-                Text(output.title)
-                    .font(.system(size: 11, weight: .medium))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(selected ? themeAccent.opacity(0.14) : Color.primary.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(selected ? themeAccent.opacity(0.55) : Color.clear, lineWidth: 1)
-            )
-            .foregroundStyle(selected ? themeAccent : Color.primary)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: 凭证
-
-    private var credentialCard: some View {
-        NinebotDashCard(
-            title: "蓝牙凭证",
-            systemImage: "key.horizontal",
-            accessory: AnyView(
-                Button {
-                    showPairing = true
-                } label: {
-                    Label("配对获取", systemImage: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(themeAccent)
-            )
-        ) {
-            VStack(alignment: .leading, spacing: 10) {
-                labeledField("车辆 SN", text: $engine.sn, placeholder: "14 位车架号")
-                labeledField("BLE 广播名", text: $engine.deviceName, placeholder: "留空则使用 SN")
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("密钥")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                    HStack(spacing: 8) {
-                        Group {
-                            if revealKey {
-                                TextField("16 或 32 字节 hex", text: $engine.keyHex)
-                            } else {
-                                SecureField("16 或 32 字节 hex", text: $engine.keyHex)
+                        ForEach(DashboardTheme.allCases) { theme in
+                            Button {
+                                controller.selectedTheme = theme
+                            } label: {
+                                Text(theme.displayName)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        controller.selectedTheme == theme
+                                            ? AnyShapeStyle(accent.opacity(0.18))
+                                            : AnyShapeStyle(Color(.secondarySystemGroupedBackground)),
+                                        in: Capsule()
+                                    )
+                                    .foregroundStyle(controller.selectedTheme == theme ? accent : Color.primary)
                             }
+                            .buttonStyle(.plain)
                         }
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 13, design: .monospaced))
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
+                    }
+                    .padding(.vertical, 2)
+                }
 
+                HStack {
+                    Text("车机屏幕")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("车机屏幕", selection: Binding(
+                        get: { controller.dashboardModel },
+                        set: { controller.switchDashboardModel($0) }
+                    )) {
+                        Text("4.3 寸").tag(NinebotDashboardModel.fourThreeInch)
+                        Text("5 寸").tag(NinebotDashboardModel.fiveInch)
+                        Text("7 寸").tag(NinebotDashboardModel.sevenInch)
+                        Text("Zeeho 6.2").tag(NinebotDashboardModel.zeehoSixTwoInch)
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                }
+
+                HStack(spacing: 8) {
+                    ForEach(NinebotCastOutput.allCases) { output in
                         Button {
-                            revealKey.toggle()
+                            castOutput = output
                         } label: {
-                            Image(systemName: revealKey ? "eye.slash" : "eye")
-                                .font(.system(size: 14))
+                            VStack(spacing: 3) {
+                                Image(systemName: output.systemImage)
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text(output.title)
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(
+                                castOutput == output
+                                    ? AnyShapeStyle(accent.opacity(0.16))
+                                    : AnyShapeStyle(Color(.secondarySystemGroupedBackground)),
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                            .foregroundStyle(castOutput == output ? accent : Color.primary)
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
                     }
                 }
 
-                Text("凭证来源：手动粘贴，或用「配对获取」扫描车辆并通过 0x5C 写入本机密钥。配对会覆盖车机原有密码，官方九号出行 App 需重新配对。")
+                Text(castOutput.detail + "（与仪表投屏互斥，只能开一个）")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+
+                HStack {
+                    Text("仪表 IP")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    TextField("192.168.1.1", text: $controller.targetIP)
+                        .font(.system(size: 13, design: .monospaced))
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+
+                HStack(spacing: 14) {
+                    statText("帧", "\(controller.streamStats.framesSent)")
+                    statText("码率", "\(controller.streamStats.activeBitrateKbps) kbps")
+                    statText("状态", controller.streamStats.statusText)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        if let previewImage {
+            Image(decorative: previewImage, scale: 1)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        } else {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(.secondarySystemGroupedBackground))
+                .frame(height: 120)
+                .overlay(
+                    Text("等待仪表画面")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                )
+        }
+    }
+
+    private func statText(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+            Text(value)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+        }
+    }
+
+    // MARK: 蓝牙凭证
+
+    private var credentialCard: some View {
+        NinebotCard(title: "蓝牙凭证", systemImage: "key.horizontal", accessory: AnyView(EmptyView())) {
+            VStack(alignment: .leading, spacing: 10) {
+                if let credentials = controller.bleCredentials {
+                    HStack(spacing: 6) {
+                        Text(credentials.sn)
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        Text("密钥 \(revealKey ? credentials.bleKeyHex : credentials.maskedBLEKey)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(revealKey ? "隐藏" : "显示") { revealKey.toggle() }
+                            .font(.system(size: 11))
+                    }
+                }
+
+                TextField("车辆 SN", text: $manualSN)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+
+                TextField("蓝牙密钥（16 / 32 字节 hex）", text: $manualKey)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                TextField("车辆广播名（可留空，默认用 SN）", text: $manualName)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                HStack(spacing: 8) {
+                    Button {
+                        controller.saveBLECredentials(
+                            NinebotBLECredentials(
+                                sn: manualSN,
+                                bleKeyHex: manualKey,
+                                preferredDeviceName: manualName.isEmpty ? nil : manualName
+                            )
+                        )
+                    } label: {
+                        Label("保存凭证", systemImage: "checkmark.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
+
+                    Button {
+                        showPairing = true
+                    } label: {
+                        Label("配对获取", systemImage: "link.badge.plus")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .font(.system(size: 13, weight: .semibold))
+
+                if controller.bleCredentials != nil {
+                    Button(role: .destructive) {
+                        controller.clearBLECredentials()
+                        manualSN = ""
+                        manualKey = ""
+                        manualName = ""
+                    } label: {
+                        Label("清除凭证", systemImage: "trash")
+                            .font(.system(size: 12))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Text("配对会写入车辆密码（0x5C），完成后官方九号出行需重新配对。遥测本身只读。")
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -466,39 +544,18 @@ struct NinebotTelemetryView: View {
         }
     }
 
-    private func labeledField(_ title: String, text: Binding<String>, placeholder: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-            TextField(placeholder, text: text)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13, design: .monospaced))
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.characters)
-        }
-    }
-
     // MARK: 日志
 
     private var logCard: some View {
-        NinebotDashCard(
-            title: "运行日志",
-            systemImage: "text.alignleft",
-            accessory: AnyView(
-                Button(showLogs ? "收起" : "展开") {
-                    withAnimation(.easeInOut(duration: 0.2)) { showLogs.toggle() }
-                }
-                .font(.system(size: 11, weight: .medium))
-                .buttonStyle(.plain)
-                .foregroundStyle(themeAccent)
-            )
-        ) {
-            if showLogs {
-                VStack(alignment: .leading, spacing: 6) {
+        NinebotCard(title: "日志", systemImage: "text.alignleft", accessory: AnyView(
+            Button(showLogs ? "收起" : "展开") { showLogs.toggle() }
+                .font(.system(size: 11))
+        )) {
+            VStack(alignment: .leading, spacing: 6) {
+                if showLogs {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 3) {
-                            ForEach(Array(engine.logs.enumerated()), id: \.offset) { _, line in
+                            ForEach(Array(controller.logs.suffix(120).enumerated()), id: \.offset) { _, line in
                                 Text(line)
                                     .font(.system(size: 10, design: .monospaced))
                                     .foregroundStyle(.secondary)
@@ -506,27 +563,45 @@ struct NinebotTelemetryView: View {
                             }
                         }
                     }
-                    .frame(height: 180)
-
-                    Button(role: .destructive) {
-                        engine.clearLogs()
-                    } label: {
-                        Text("清空日志").font(.system(size: 11))
-                    }
-                    .buttonStyle(.plain)
+                    .frame(maxHeight: 260)
+                } else if let last = controller.logs.last {
+                    Text(last)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                } else {
+                    Text("暂无日志")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
                 }
-            } else {
-                Text(engine.logs.last ?? "暂无日志")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
             }
         }
     }
+}
 
-    // MARK: 主题色
+// MARK: - 卡片容器
 
-    private var themeAccent: Color {
-        Color(red: 0.13, green: 0.82, blue: 0.28)
+struct NinebotCard<Content: View>: View {
+    let title: String
+    let systemImage: String
+    let accessory: AnyView
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                accessory
+            }
+            content
+        }
+        .padding(14)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 }
