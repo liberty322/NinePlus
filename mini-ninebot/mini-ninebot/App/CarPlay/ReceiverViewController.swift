@@ -12,6 +12,7 @@ import PhotosUI
 import ImageIO
 import UniformTypeIdentifiers
 import Security
+import Vision
 
 final class ReceiverViewController: UIViewController, CLLocationManagerDelegate {
     private let receiver = NativeReceiver()
