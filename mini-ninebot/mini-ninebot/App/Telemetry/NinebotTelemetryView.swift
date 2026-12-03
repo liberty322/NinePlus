@@ -50,7 +50,6 @@ struct NinebotTelemetryView: View {
     @StateObject private var controller = DashboardController()
 
     @State private var castOutput: NinebotCastOutput = .off
-    @State private var previewImage: CGImage?
     @State private var showPairing = false
     @State private var showCarPlay = false
     @State private var showLogs = false
@@ -83,7 +82,6 @@ struct NinebotTelemetryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .scrollIndicators(.hidden)
         .onAppear {
-            controller.onPreviewImage = { image in previewImage = image }
             if castOutput == .instrument, !controller.isStreamingToNinebot {
                 controller.startNinebotStreaming()
             }
@@ -432,8 +430,8 @@ struct NinebotTelemetryView: View {
 
     @ViewBuilder
     private var preview: some View {
-        if let previewImage {
-            Image(decorative: previewImage, scale: 1)
+        if let image = controller.previewStore.image {
+            Image(decorative: image, scale: 1)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(maxWidth: .infinity)
