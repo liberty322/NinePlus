@@ -22,10 +22,10 @@ final class NinebotOutput {
     static func verifyInstrument(localIP: String, targetIP: String, mode: Mode) -> Bool {
         do {
             let port = NinebotH264Packetizer.controlPort
-            let socket = try NinebotUDPSocket(localIP: localIP, localPort: port, remoteIP: targetIP, remotePort: port)
+            let socket = try CWUDPSocket(localIP: localIP, localPort: port, remoteIP: targetIP, remotePort: port)
             defer { socket.close() }
             let counter = UInt32.random(in: 1...UInt32.max)
-            let packet = mode == .fourThreeInch ? NinebotJPEGPacketizer.heartbeat(counter: counter)
+            let packet = mode == .fourThreeInch ? CWJPEGPacketizer.heartbeat(counter: counter)
                                                : NinebotH264Packetizer.heartbeat(counter: counter)
             try socket.send(packet, retryOnBackpressure: false)
             let deadline = ProcessInfo.processInfo.systemUptime + 0.6
@@ -119,10 +119,10 @@ final class NinebotOutput {
         private var encoded: Result<H264EncodedFrame, Error>?
 
         private var timer: DispatchSourceTimer?
-        private var video: NinebotUDPSocket?
-        private var control: NinebotUDPSocket?
+        private var video: CWUDPSocket?
+        private var control: CWUDPSocket?
         private let packetizer = NinebotH264Packetizer()
-        private lazy var jpegPacketizer = NinebotJPEGPacketizer()
+        private lazy var jpegPacketizer = CWJPEGPacketizer()
         private var jpegTimestamp: UInt32 = 0
         private var jpegFramesSent = 0
         private var jpegFramesDropped = 0
@@ -216,8 +216,8 @@ final class NinebotOutput {
         private func openTransport(_ local: String) throws {
             let videoPort = NinebotH264Packetizer.videoPort
             let controlPort = NinebotH264Packetizer.controlPort
-            let videoSocket = try NinebotUDPSocket(localIP: local, localPort: videoPort, remoteIP: targetAddress, remotePort: videoPort)
-            control = try NinebotUDPSocket(localIP: local, localPort: controlPort, remoteIP: targetAddress, remotePort: controlPort)
+            let videoSocket = try CWUDPSocket(localIP: local, localPort: videoPort, remoteIP: targetAddress, remotePort: videoPort)
+            control = try CWUDPSocket(localIP: local, localPort: controlPort, remoteIP: targetAddress, remotePort: controlPort)
             video = videoSocket
             boundAddress = local
         }
@@ -267,7 +267,7 @@ final class NinebotOutput {
             waitingForRecoveryReply = true
             if usesJPEG {
                 counter = .max
-                jpegPacketizer = NinebotJPEGPacketizer()
+                jpegPacketizer = CWJPEGPacketizer()
             }
             recoveryNeedsNavigation = false
             nextHeartbeat = 0
@@ -379,7 +379,7 @@ final class NinebotOutput {
                     }
                     nextHeartbeat = now + 1
                     counter &+= 1
-                    let heartbeat = usesJPEG ? NinebotJPEGPacketizer.heartbeat(counter: counter)
+                    let heartbeat = usesJPEG ? CWJPEGPacketizer.heartbeat(counter: counter)
                                            : NinebotH264Packetizer.heartbeat(counter: counter)
                     do {
                         try control.send(heartbeat)
@@ -536,7 +536,7 @@ final class NinebotOutput {
             }
         }
 
-        private func sendJPEGFrame(to video: NinebotUDPSocket, at now: Double) throws {
+        private func sendJPEGFrame(to video: CWUDPSocket, at now: Double) throws {
             let format = NinebotOutput.fourThreeFormat
             guard let lastReply, now - lastReply < Self.jpegReplyTimeout,
                   let latest, now >= nextVideoFrame, fresh || now - lastFrame >= 0.5 else { return }

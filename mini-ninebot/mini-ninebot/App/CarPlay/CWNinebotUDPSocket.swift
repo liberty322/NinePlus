@@ -2,7 +2,7 @@
 import Darwin
 import Foundation
 
-final class NinebotUDPSocket: @unchecked Sendable {
+final class CWUDPSocket: @unchecked Sendable {
     let localPort: UInt16
     let remotePort: UInt16
 

@@ -417,7 +417,7 @@ final class ANTBMSClient: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             if now-(lastValidAt ?? channelAt)>(lastValidAt == nil ? firstTimeout:12){
                 if let error=parser.error{onLog?(error)}
                 if selectedFamily == .ant, lastValidAt != nil {
-                    failConnection(CWL("蚂蚁 BMS 实时数据中断，正在重连已选设备"))
+                    failConnection(CWCWL("蚂蚁 BMS 实时数据中断，正在重连已选设备"))
                 } else {
                     nextChannel()
                 }

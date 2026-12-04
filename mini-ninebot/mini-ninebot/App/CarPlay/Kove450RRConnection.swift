@@ -23,8 +23,8 @@ final class Kove450RRConnection: @unchecked Sendable {
         var diagnostic: String { "channel=\(channel.rawValue) reason=\(reason)" }
         var errorDescription: String? {
             switch reason {
-            case .sourceEnded: return CWL("CarPlay 视频源已断开，等待重新连接。")
-            case .configurationChanged: return CWL("网络或仪表设置已改变，请重新启动 CarPlay。")
+            case .sourceEnded: return CWCWL("CarPlay 视频源已断开，等待重新连接。")
+            case .configurationChanged: return CWCWL("网络或仪表设置已改变，请重新启动 CarPlay。")
             default: return diagnostic
             }
         }
