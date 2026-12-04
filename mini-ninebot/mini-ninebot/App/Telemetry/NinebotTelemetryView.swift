@@ -163,7 +163,6 @@ struct NinebotTelemetryView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(controller.bleState.isConnected ? .gray : accent)
-                    .disabled(!(controller.bleCredentials?.isConfigured ?? false))
 
                     Button {
                         if scanning {
