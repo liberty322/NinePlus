@@ -52,9 +52,10 @@
 	<string>NinePlus 需要蓝牙连接九号车辆以读取遥测数据。</string>
 	<key>UIBackgroundModes</key>
 	<array>
-		<string>fetch</string>
-		<string>bluetooth-central</string>
+		<string>location</string>
 		<string>audio</string>
+		<string>bluetooth-central</string>
+		<string>fetch</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
@@ -88,5 +89,9 @@
 	<string>NinePlus 在后台投屏时继续获取定位数据。</string>
 	<key>NSMotionUsageDescription</key>
 	<string>NinePlus 使用运动传感器做姿态与加减速融合。</string>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
 </dict>
 </plist>
