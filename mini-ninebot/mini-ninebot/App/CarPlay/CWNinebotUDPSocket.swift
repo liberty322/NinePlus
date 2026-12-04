@@ -2,7 +2,7 @@
 import Darwin
 import Foundation
 
-final class CWUDPSocket: @unchecked Sendable {
+final class NinebotUDPSocket: @unchecked Sendable {
     let localPort: UInt16
     let remotePort: UInt16
 
@@ -136,6 +136,11 @@ enum NinebotSocketError: LocalizedError {
         default:
             return false
         }
+    }
+
+    var isAddressInUse: Bool {
+        if case .operation(_, EADDRINUSE) = self { return true }
+        return false
     }
 
     var isRoutingError: Bool {
