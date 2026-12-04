@@ -11,13 +11,15 @@ public struct NinebotBLECredentials: Codable, Sendable, Equatable {
     public var protocolKind: NinebotBLEProtocolKind
     public var preferredPeripheralID: String?
     public var preferredDeviceName: String?
+    public var advertisedSNLength: Int?
 
     public init(
         sn: String,
         bleKeyHex: String,
         protocolKind: NinebotBLEProtocolKind = .v2Auth,
         preferredPeripheralID: String? = nil,
-        preferredDeviceName: String? = nil
+        preferredDeviceName: String? = nil,
+        advertisedSNLength: Int? = nil
     ) {
         self.sn = sn.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         self.bleKeyHex = bleKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -25,6 +27,11 @@ public struct NinebotBLECredentials: Codable, Sendable, Equatable {
         self.preferredPeripheralID = preferredPeripheralID
         let trimmedName = preferredDeviceName?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.preferredDeviceName = (trimmedName?.isEmpty == false) ? trimmedName : nil
+        if let len = advertisedSNLength, (1...64).contains(len) {
+            self.advertisedSNLength = len
+        } else {
+            self.advertisedSNLength = nil
+        }
     }
 
     /// Exact BLE broadcast name used for `0x5B PRE_COMM` key derivation (falls back to `sn`).
@@ -119,24 +126,95 @@ public enum NinebotBLECredentialParser {
     }
 }
 
+/// Origin of a stored Ninebot BLE credential, defining strict read priority (`manualOffline` > `oneClickPaired`).
+public enum NinebotBLECredentialSource: String, Codable, Sendable, Equatable {
+    case manualOffline = "manual_offline"
+    case oneClickPaired = "one_click_paired"
+
+    public var displayName: String {
+        switch self {
+        case .manualOffline: return "离线凭证"
+        case .oneClickPaired: return "本机配对密钥"
+        }
+    }
+}
+
+/// Paired source + credentials entry fed in strict priority order to `NinebotBLETelemetryClient`.
+public struct NinebotBLECredentialCandidate: Equatable, Sendable {
+    public let source: NinebotBLECredentialSource
+    public let credentials: NinebotBLECredentials
+
+    public init(source: NinebotBLECredentialSource, credentials: NinebotBLECredentials) {
+        self.source = source
+        self.credentials = credentials
+    }
+}
+
+/// Resolves the deterministic BLE credential read order:
+/// 1. User-imported offline credential (`manualOffline`) ALWAYS takes top priority.
+/// 2. One-click paired credential (`oneClickPaired`) is tried as fallback if offline credential is absent or rejected.
+public enum NinebotBLECredentialPriorityResolver {
+    public static func orderedCandidates(
+        manual: NinebotBLECredentials?,
+        paired: NinebotBLECredentials?
+    ) -> [NinebotBLECredentialCandidate] {
+        var result: [NinebotBLECredentialCandidate] = []
+        if let manual, manual.isConfigured {
+            result.append(NinebotBLECredentialCandidate(source: .manualOffline, credentials: manual))
+        }
+        if let paired, paired.isConfigured {
+            let duplicateOfManual = result.contains { existing in
+                existing.credentials.sn == paired.sn && existing.credentials.bleKeyHex == paired.bleKeyHex
+            }
+            if !duplicateOfManual {
+                result.append(NinebotBLECredentialCandidate(source: .oneClickPaired, credentials: paired))
+            }
+        }
+        return result
+    }
+
+    public static func primaryCandidate(
+        manual: NinebotBLECredentials?,
+        paired: NinebotBLECredentials?
+    ) -> NinebotBLECredentialCandidate? {
+        orderedCandidates(manual: manual, paired: paired).first
+    }
+}
+
 /// Abstract credential & profile persistence store (implemented by Security Keychain on iOS and in-memory in tests).
 public protocol NinebotCredentialStoreProtocol: AnyObject {
     func loadCredentials() throws -> NinebotBLECredentials?
     func saveCredentials(_ credentials: NinebotBLECredentials) throws
     func deleteCredentials() throws
 
+    func loadPairedCredentials() throws -> NinebotBLECredentials?
+    func savePairedCredentials(_ credentials: NinebotBLECredentials) throws
+    func deletePairedCredentials() throws
+
     func loadProfile() throws -> NinebotVehicleProfile?
     func saveProfile(_ profile: NinebotVehicleProfile) throws
+}
+
+public extension NinebotCredentialStoreProtocol {
+    func loadPairedCredentials() throws -> NinebotBLECredentials? { nil }
+    func savePairedCredentials(_ credentials: NinebotBLECredentials) throws {}
+    func deletePairedCredentials() throws {}
 }
 
 /// Thread-safe in-memory credential store for headless tests and macOS CLI preview.
 public final class InMemoryNinebotCredentialStore: NinebotCredentialStoreProtocol {
     private let lock = NSLock()
     private var credentials: NinebotBLECredentials?
+    private var pairedCredentials: NinebotBLECredentials?
     private var profile: NinebotVehicleProfile?
 
-    public init(credentials: NinebotBLECredentials? = nil, profile: NinebotVehicleProfile? = nil) {
+    public init(
+        credentials: NinebotBLECredentials? = nil,
+        pairedCredentials: NinebotBLECredentials? = nil,
+        profile: NinebotVehicleProfile? = nil
+    ) {
         self.credentials = credentials
+        self.pairedCredentials = pairedCredentials
         self.profile = profile
     }
 
@@ -150,6 +228,18 @@ public final class InMemoryNinebotCredentialStore: NinebotCredentialStoreProtoco
 
     public func deleteCredentials() throws {
         lock.withLock { self.credentials = nil }
+    }
+
+    public func loadPairedCredentials() throws -> NinebotBLECredentials? {
+        lock.withLock { pairedCredentials }
+    }
+
+    public func savePairedCredentials(_ credentials: NinebotBLECredentials) throws {
+        lock.withLock { self.pairedCredentials = credentials }
+    }
+
+    public func deletePairedCredentials() throws {
+        lock.withLock { self.pairedCredentials = nil }
     }
 
     public func loadProfile() throws -> NinebotVehicleProfile? {

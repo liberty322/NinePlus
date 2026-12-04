@@ -1,38 +1,76 @@
 // Copyright (c) 2026 Fancy (zyfzsi) <https://github.com/zyfzsi/NinebotDash>
 // SPDX-License-Identifier: GPL-3.0-only
 // Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
+// Modified 2026-12-04 by chang797 for upstream review.
 
 import Foundation
 
 /// Supported external motor controller families (extensible registry).
-/// Adding a new controller (e.g. Votol, VESC, Lingbo) only requires registering a new
+/// Adding a new controller only requires registering a new
 /// `ExternalControllerDriver` implementation in `ExternalControllerRegistry`.
 public enum ExternalControllerKind: String, CaseIterable, Codable, Sendable, Identifiable {
     case fardriver = "fardriver"
+    case lingbo = "lingbo"
+    case aptAuto = "apt_auto"
+    case aptLegacy = "apt_legacy"
+    case aptA8 = "apt_a8"
+    case aptAusi = "apt_ausi"
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
         case .fardriver: return "远驱控制器"
+        case .lingbo: return "凌博控制器"
+        case .aptAuto: return "APT 自动识别"
+        case .aptLegacy: return "APT 旧版控制器"
+        case .aptA8: return "APT 新版控制器"
+        case .aptAusi: return "APT（AUSI 版）"
         }
     }
 
     public var shortBadge: String {
         switch self {
         case .fardriver: return "远驱蓝牙"
+        case .lingbo: return "凌博蓝牙"
+        case .aptAuto: return "APT自动"
+        case .aptLegacy: return "APT旧版"
+        case .aptA8: return "APT新版"
+        case .aptAusi: return "APT-AUSI"
         }
     }
 
     public var subtitle: String {
         switch self {
         case .fardriver: return "支持主流远驱型号实时车速、功率、电压与参数自动读取"
+        case .lingbo: return "支持凌博主流型号实时车速、功率、电压与温度读取（支持可选配对密码）"
+        case .aptAuto: return "连接后依次尝试 A8、旧版和 AUSI 实时协议，收到车速后持续使用当前协议"
+        case .aptLegacy: return "支持 APT / 安沛旧版（自动兼容 V6.0 以下与 V6.0 以上）实时车速、功率与温度读取"
+        case .aptA8: return "支持 APT / 安沛新版实时车速、功率、电压与温度读取"
+        case .aptAusi: return "支持 APT（AUSI 定制版）实时车速、功率、电压与温度读取"
         }
     }
 
     public var supportsAutoReadParams: Bool {
         switch self {
         case .fardriver: return true
+        case .lingbo, .aptAuto, .aptLegacy, .aptA8, .aptAusi: return false
+        }
+    }
+
+    /// True when the controller reports electrical/normalized RPM requiring pole-pair conversion.
+    /// LingBo and APT directly emit mechanical RPM.
+    public var usesPolePairsForSpeed: Bool {
+        switch self {
+        case .fardriver: return true
+        case .lingbo, .aptAuto, .aptLegacy, .aptA8, .aptAusi: return false
+        }
+    }
+
+    public var isAPTVariant: Bool {
+        switch self {
+        case .aptAuto, .aptLegacy, .aptA8, .aptAusi: return true
+        case .fardriver, .lingbo: return false
         }
     }
 }
@@ -204,6 +242,8 @@ public struct ExternalControllerConfig: Codable, Sendable, Equatable {
     public var gearRatio: Double
     public var speedCalibrationFactor: Double
     public var lastAutoSyncedSummary: String?
+    /// Optional 6-digit numeric bonding password for LingBo controllers (`AT+BOND=xxxxxx\r\n` on FFC0).
+    public var lingboBondPassword: String
 
     public static let `default` = ExternalControllerConfig()
 
@@ -223,7 +263,8 @@ public struct ExternalControllerConfig: Codable, Sendable, Equatable {
         motorPolePairs: Int = 20,
         gearRatio: Double = 1.0,
         speedCalibrationFactor: Double = 1.0,
-        lastAutoSyncedSummary: String? = nil
+        lastAutoSyncedSummary: String? = nil,
+        lingboBondPassword: String = ""
     ) {
         self.enabled = enabled
         self.kind = kind
@@ -243,6 +284,9 @@ public struct ExternalControllerConfig: Codable, Sendable, Equatable {
         self.speedCalibrationFactor = min(max(speedCalibrationFactor, 0.70), 1.30)
         let cleanedSummary = lastAutoSyncedSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.lastAutoSyncedSummary = (cleanedSummary?.isEmpty == false) ? cleanedSummary : nil
+        let trimmedPin = lingboBondPassword.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isExactSixDigits = trimmedPin.count == 6 && trimmedPin.allSatisfy { $0 >= "0" && $0 <= "9" }
+        self.lingboBondPassword = isExactSixDigits ? trimmedPin : ""
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -250,7 +294,7 @@ public struct ExternalControllerConfig: Codable, Sendable, Equatable {
              imuLeadCompensationEnabled, autoConnectOnStream, autoSyncParamsOnConnect,
              manualOverridePolePairs, manualOverrideWheelCircumference, manualOverrideGearRatio,
              wheelCircumferenceMeters, motorPolePairs, gearRatio, speedCalibrationFactor,
-             lastAutoSyncedSummary
+             lastAutoSyncedSummary, lingboBondPassword
     }
 
     public init(from decoder: Decoder) throws {
@@ -271,7 +315,8 @@ public struct ExternalControllerConfig: Codable, Sendable, Equatable {
             motorPolePairs: try c.decodeIfPresent(Int.self, forKey: .motorPolePairs) ?? 20,
             gearRatio: try c.decodeIfPresent(Double.self, forKey: .gearRatio) ?? 1.0,
             speedCalibrationFactor: try c.decodeIfPresent(Double.self, forKey: .speedCalibrationFactor) ?? 1.0,
-            lastAutoSyncedSummary: try c.decodeIfPresent(String.self, forKey: .lastAutoSyncedSummary)
+            lastAutoSyncedSummary: try c.decodeIfPresent(String.self, forKey: .lastAutoSyncedSummary),
+            lingboBondPassword: try c.decodeIfPresent(String.self, forKey: .lingboBondPassword) ?? ""
         )
     }
 
@@ -296,7 +341,8 @@ public struct ExternalControllerConfig: Codable, Sendable, Equatable {
             motorPolePairs: motorPolePairs,
             gearRatio: gearRatio,
             speedCalibrationFactor: speedCalibrationFactor,
-            lastAutoSyncedSummary: lastAutoSyncedSummary
+            lastAutoSyncedSummary: lastAutoSyncedSummary,
+            lingboBondPassword: lingboBondPassword
         )
     }
 
@@ -361,6 +407,8 @@ public struct ExternalControllerConfig: Codable, Sendable, Equatable {
 
 /// Unified normalized live telemetry emitted by any external motor controller driver.
 public struct ExternalControllerTelemetry: Sendable, Equatable {
+    public static let speedFreshnessInterval: TimeInterval = 6
+
     public var speedKmh: Double?
     public var motorRpm: Double?
     public var rawRpm: Int?
@@ -390,6 +438,16 @@ public struct ExternalControllerTelemetry: Sendable, Equatable {
     public var autoParams = ExternalControllerAutoParams()
 
     public init() {}
+
+    public func speedAge(at uptime: TimeInterval, now: Date = Date()) -> TimeInterval? {
+        if let lastSpeedUpdatedUptime { return max(0, uptime - lastSpeedUpdatedUptime) }
+        return lastSpeedUpdatedAt.map { max(0, now.timeIntervalSince($0)) }
+    }
+
+    public func freshSpeedKmh(at uptime: TimeInterval, now: Date = Date()) -> Double? {
+        guard let age = speedAge(at: uptime, now: now), age < Self.speedFreshnessInterval else { return nil }
+        return speedKmh
+    }
 
     /// Clears instantaneous live fields on disconnect while preserving trip peaks/distance until reset.
     public mutating func clearLiveReadings() {
@@ -431,6 +489,11 @@ public struct ControllerBLEProfile: Sendable, Equatable {
     public let skipMtuRequest: Bool
     public let usesRandomAddressPerBoot: Bool
     public let allowAnyNotifyCharacteristicFallback: Bool
+    /// Optional auxiliary service UUIDs (e.g. LingBo `FFC0`) used to send a one-shot bonding command
+    /// before subscribing to notifications on the primary data service.
+    public let auxiliaryWriteServiceUUIDs: [String]
+    public let preSubscribeAuxiliaryPayload: Data?
+    public let preSubscribeDelayMs: Int
 
     public init(
         preferredServiceUUIDs: [String],
@@ -440,7 +503,10 @@ public struct ControllerBLEProfile: Sendable, Equatable {
         nameHintPrefixes: [String] = [],
         skipMtuRequest: Bool = true,
         usesRandomAddressPerBoot: Bool = true,
-        allowAnyNotifyCharacteristicFallback: Bool = true
+        allowAnyNotifyCharacteristicFallback: Bool = true,
+        auxiliaryWriteServiceUUIDs: [String] = [],
+        preSubscribeAuxiliaryPayload: Data? = nil,
+        preSubscribeDelayMs: Int = 120
     ) {
         self.preferredServiceUUIDs = preferredServiceUUIDs
         self.fallbackServiceUUIDs = fallbackServiceUUIDs
@@ -450,6 +516,9 @@ public struct ControllerBLEProfile: Sendable, Equatable {
         self.skipMtuRequest = skipMtuRequest
         self.usesRandomAddressPerBoot = usesRandomAddressPerBoot
         self.allowAnyNotifyCharacteristicFallback = allowAnyNotifyCharacteristicFallback
+        self.auxiliaryWriteServiceUUIDs = auxiliaryWriteServiceUUIDs
+        self.preSubscribeAuxiliaryPayload = preSubscribeAuxiliaryPayload
+        self.preSubscribeDelayMs = max(0, preSubscribeDelayMs)
     }
 
     public var allCandidateServiceUUIDs: [String] {
@@ -462,81 +531,122 @@ public struct ControllerBLEProfile: Sendable, Equatable {
 public protocol ControllerBLETransport: AnyObject {
     var adapterState: BLEAdapterState { get }
     var onDiscoveredDevice: ((BLEDiscoveredDevice) -> Void)? { get set }
-    var onConnected: ((String, String) -> Void)? { get set } // (deviceName, deviceID)
-    var onDisconnected: ((String?) -> Void)? { get set }
-    var onNotification: ((Data) -> Void)? { get set }
+    /// All link-scoped callbacks carry the `attemptToken` passed into `connect(...)` so stale
+    /// events from a replaced connection attempt can never bleed into the active session.
+    var onConnected: ((UInt64, String, String) -> Void)? { get set } // (attemptToken, deviceName, deviceID)
+    var onDisconnected: ((UInt64, String?) -> Void)? { get set }     // (attemptToken, reason)
+    var onNotification: ((UInt64, Data) -> Void)? { get set }        // (attemptToken, payload)
     var onLog: ((String) -> Void)? { get set }
 
     func startScan()
     func stopScan()
-    func connect(deviceID: String?, nameHint: String, profile: ControllerBLEProfile)
+    func connect(deviceID: String?, nameHint: String, profile: ControllerBLEProfile, attemptToken: UInt64)
     func disconnect()
     func writeWithoutResponse(_ data: Data)
+    func write(_ data: Data, preferWithResponse: Bool)
+}
+
+public extension ControllerBLETransport {
+    func connect(deviceID: String?, nameHint: String, profile: ControllerBLEProfile) {
+        connect(deviceID: deviceID, nameHint: nameHint, profile: profile, attemptToken: 0)
+    }
+
+    func write(_ data: Data, preferWithResponse: Bool) {
+        writeWithoutResponse(data)
+    }
 }
 
 /// Deterministic offline mock transport for unit-testing any `ExternalControllerDriver` & client.
 public final class MockControllerBLETransport: ControllerBLETransport {
     public var adapterState: BLEAdapterState = .poweredOn
     public var onDiscoveredDevice: ((BLEDiscoveredDevice) -> Void)?
-    public var onConnected: ((String, String) -> Void)?
-    public var onDisconnected: ((String?) -> Void)?
-    public var onNotification: ((Data) -> Void)?
+    public var onConnected: ((UInt64, String, String) -> Void)?
+    public var onDisconnected: ((UInt64, String?) -> Void)?
+    public var onNotification: ((UInt64, Data) -> Void)?
     public var onLog: ((String) -> Void)?
 
     private let lock = NSLock()
-    public private(set) var writtenFrames: [Data] = []
+    private var _writtenFrames: [Data] = []
+    private var _writtenPreferWithResponseModes: [Bool] = []
+    private var _activeAttemptToken: UInt64 = 0
+    public var writtenFrames: [Data] { lock.withLock { _writtenFrames } }
+    public var writtenPreferWithResponseModes: [Bool] { lock.withLock { _writtenPreferWithResponseModes } }
+    public var lastAttemptToken: UInt64 { lock.withLock { _activeAttemptToken } }
     public private(set) var connectCount: Int = 0
     public private(set) var disconnectCount: Int = 0
     public private(set) var isConnected: Bool = false
     public private(set) var lastConnectedProfile: ControllerBLEProfile?
+    public private(set) var lastConnectedDeviceID: String?
     public private(set) var lastConnectedNameHint: String?
     public var simulatedDeviceName: String = "YuanQuFOC680"
     public var simulatedDeviceID: String = "MOCK-FD-680"
     public var onWriteHook: ((Data) -> Void)?
+    public var onWriteWithModeHook: ((Data, Bool) -> Void)?
 
     public init() {}
 
     public func startScan() {}
     public func stopScan() {}
 
-    public func connect(deviceID: String?, nameHint: String, profile: ControllerBLEProfile) {
+    public func connect(deviceID: String?, nameHint: String, profile: ControllerBLEProfile, attemptToken: UInt64) {
         let (devName, devID): (String, String) = lock.withLock {
             connectCount += 1
             isConnected = true
+            _activeAttemptToken = attemptToken
             lastConnectedProfile = profile
+            lastConnectedDeviceID = deviceID
             lastConnectedNameHint = nameHint
             return (nameHint.isEmpty ? simulatedDeviceName : nameHint, deviceID ?? simulatedDeviceID)
         }
-        onConnected?(devName, devID)
+        onConnected?(attemptToken, devName, devID)
     }
 
     public func disconnect() {
-        let wasConnected: Bool = lock.withLock {
+        let (wasConnected, token): (Bool, UInt64) = lock.withLock {
             let prev = isConnected
             isConnected = false
             disconnectCount += 1
-            return prev
+            return (prev, _activeAttemptToken)
         }
         if wasConnected {
-            onDisconnected?("主动断开")
+            onDisconnected?(token, "主动断开")
         }
     }
 
     public func writeWithoutResponse(_ data: Data) {
-        lock.withLock { writtenFrames.append(data) }
+        write(data, preferWithResponse: false)
+    }
+
+    public func write(_ data: Data, preferWithResponse: Bool) {
+        lock.withLock {
+            _writtenFrames.append(data)
+            _writtenPreferWithResponseModes.append(preferWithResponse)
+        }
         onWriteHook?(data)
+        onWriteWithModeHook?(data, preferWithResponse)
     }
 
     public func simulateNotification(_ chunk: Data) {
-        onNotification?(chunk)
+        let token = lock.withLock { _activeAttemptToken }
+        onNotification?(token, chunk)
     }
 
     public func simulateUnexpectedDisconnect(reason: String = "模拟控制器断链") {
-        lock.withLock { isConnected = false }
-        onDisconnected?(reason)
+        let token = lock.withLock { () -> UInt64 in
+            isConnected = false
+            return _activeAttemptToken
+        }
+        onDisconnected?(token, reason)
+    }
+
+    public func simulateStaleConnected(attemptToken: UInt64, deviceName: String, deviceID: String) {
+        onConnected?(attemptToken, deviceName, deviceID)
     }
 
     public func clearRecordedWrites() {
-        lock.withLock { writtenFrames.removeAll() }
+        lock.withLock {
+            _writtenFrames.removeAll()
+            _writtenPreferWithResponseModes.removeAll()
+        }
     }
 }

@@ -519,9 +519,9 @@ private func drawAeroWingSanctuaries(
     if tm > 0.02 {
         let tpRect = DashRect(
             x: leftR.minX,
-            y: valueY + mHy(m, 15.0),
+            y: valueY + mHy(m, 14.0),
             width: dMax(leftR.width * 0.94, mWx(m, 214.0)),
-            height: mHy(m, 22.0)
+            height: mHy(m, 24.0)
         )
         drawTirePressureWidget(canvas: canvas, rect: tpRect, ctx: ctx, pal: pal, showFrame: false)
     }

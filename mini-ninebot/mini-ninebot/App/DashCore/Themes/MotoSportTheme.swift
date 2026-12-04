@@ -1021,8 +1021,9 @@ private func drawMotoBottomCapsules(
     let midY = rect.midY + mHy(m, 2.0)
 
     if showTires {
-        let tpW = dMin(mWx(m, 218.0), rect.width * 0.36)
-        let innerTp = DashRect(x: cursorX, y: midY - mHy(m, 12.0), width: tpW, height: mHy(m, 24.0))
+        let tpW = dMin(dMax(mWx(m, 218.0), mSp(m, 198.0)), rect.width * 0.36)
+        let tpH = dMax(15.0, mHy(m, 24.0))
+        let innerTp = DashRect(x: cursorX, y: midY - tpH * 0.5, width: tpW, height: tpH)
         drawTirePressureWidget(canvas: canvas, rect: innerTp, ctx: ctx, pal: themePal, showFrame: false)
         cursorX += tpW + gap
     }

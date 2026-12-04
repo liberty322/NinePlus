@@ -161,6 +161,94 @@ public struct NinebotTFTProjectionStats: Equatable, Sendable {
     public init() {}
 }
 
+/// Compile-time closed whitelist of Ninebot 5-inch TFT projection overlay font appearances
+/// (`dst = 0x23, cmd = 0x06 writeNR, idx = 0xF7`, official `setDashNaviTheme`).
+/// Payload is 16-bit LE mask (`0x0001`) + 16-bit LE value (`0x0001` night/white text, `0x0000` day/black text).
+/// Affects only the TFT projection/navigation overlay layer and never alters vehicle control or normal instrument appearance.
+public enum NinebotTFTNaviThemeAppearance: String, CaseIterable, Codable, Sendable, Identifiable {
+    case nightWhite = "night_white"
+    case dayBlack = "day_black"
+
+    public var id: String { rawValue }
+
+    /// Strictly fixed 4-byte little-endian `(mask=1, value=1|0)` payload.
+    public var payloadBytes: [UInt8] {
+        switch self {
+        case .nightWhite: return [0x01, 0x00, 0x01, 0x00]
+        case .dayBlack: return [0x01, 0x00, 0x00, 0x00]
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .nightWhite: return "夜间白字"
+        case .dayBlack: return "白天黑字"
+        }
+    }
+
+    public var logDescription: String {
+        switch self {
+        case .nightWhite: return "夜间白字(idx=0xF7 data=01 00 01 00)"
+        case .dayBlack: return "白天黑字(idx=0xF7 data=01 00 00 00)"
+        }
+    }
+
+    /// Resolves high-contrast overlay font color for a dashboard theme backdrop:
+    /// dark backdrop -> white overlay text; bright/light backdrop -> black overlay text.
+    public static func matching(isLightTheme: Bool) -> NinebotTFTNaviThemeAppearance {
+        isLightTheme ? .dayBlack : .nightWhite
+    }
+}
+
+/// User-facing preference for Ninebot 5-inch TFT overlay font color control (`default = .off` -> 100% read-only BLE).
+public enum NinebotTFTNaviThemeMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case off = "off"
+    case followTheme = "follow_theme"
+    case nightWhite = "night_white"
+    case dayBlack = "day_black"
+
+    public var id: String { rawValue }
+
+    public var isEnabled: Bool {
+        self != .off
+    }
+
+    public var displayName: String {
+        switch self {
+        case .off: return "不控制（默认）"
+        case .followTheme: return "跟随当前主题自动切换（推荐）"
+        case .nightWhite: return "固定夜间白字"
+        case .dayBlack: return "固定白天黑字"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .off: return "不控制"
+        case .followTheme: return "跟随主题"
+        case .nightWhite: return "白字"
+        case .dayBlack: return "黑字"
+        }
+    }
+
+    public func resolvedAppearance(forLightTheme isLightTheme: Bool) -> NinebotTFTNaviThemeAppearance? {
+        switch self {
+        case .off: return nil
+        case .followTheme: return .matching(isLightTheme: isLightTheme)
+        case .nightWhite: return .nightWhite
+        case .dayBlack: return .dayBlack
+        }
+    }
+}
+
+public struct NinebotTFTNaviThemeStats: Equatable, Sendable {
+    public var sentCount: UInt64 = 0
+    public var lastSentAppearance: NinebotTFTNaviThemeAppearance?
+    public var lastEventSummary: String?
+
+    public init() {}
+}
+
 /// Decoded response to a read-only (`cmd = 0x01`) register query or TFT frame.
 public struct NinebotRegisterResponse: Sendable, Equatable {
     public let sourceBoard: UInt8
@@ -202,6 +290,8 @@ public protocol NinebotReadOnlySessionProtocol: AnyObject {
     func makeReadRegisterFrame(board: UInt8, register: UInt8, readLength: UInt8) throws -> (wire: Data, counter: UInt32)
     /// Strictly whitelisted TFT screen projection command (`dst = 0x23, cmd = 0x71` only).
     func makeTFTProjectionFrame(tftBoard: UInt8, command: NinebotTFTProjectionCommand) throws -> (wire: Data, counter: UInt32)
+    /// Strictly whitelisted 5-inch TFT overlay font color command (`dst = 0x23, cmd = 0x06 writeNR, idx = 0xF7` only).
+    func makeTFTNaviThemeFrame(tftBoard: UInt8, appearance: NinebotTFTNaviThemeAppearance) throws -> (wire: Data, counter: UInt32)
     func parseEncryptedResponse(_ frame: Data) throws -> NinebotRegisterResponse
 }
 
@@ -218,13 +308,14 @@ public final class NinebotV2ReadOnlySession: NinebotReadOnlySessionProtocol {
     private let bleName: String
     private let fallbackSN: String
     private let bleKeyData: Data
+    private let advertisedSNLength: Int?
     private let cipher = NinebotV2SessionCipher()
 
     private var pendingPreCommIndex: UInt8 = 0
     private var pendingVehicleSN: Data?
     private var preCommCompleted: Bool = false
 
-    public init(bleName: String, sn: String, bleKey: Data) throws {
+    public init(bleName: String, sn: String, bleKey: Data, advertisedSNLength: Int? = nil) throws {
         let cleanedName = bleName.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanedSN = sn.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !cleanedName.isEmpty, !cleanedSN.isEmpty else {
@@ -236,6 +327,7 @@ public final class NinebotV2ReadOnlySession: NinebotReadOnlySessionProtocol {
         self.bleName = cleanedName
         self.fallbackSN = cleanedSN
         self.bleKeyData = bleKey
+        self.advertisedSNLength = advertisedSNLength.flatMap { (1...64).contains($0) ? $0 : nil }
     }
 
     public func reset() {
@@ -283,7 +375,14 @@ public final class NinebotV2ReadOnlySession: NinebotReadOnlySessionProtocol {
         }
 
         let authParam = Data(payload.prefix(16))
-        let vehicleSN = Data(payload.dropFirst(16))
+        let remainingSN = payload.count - 16
+        let effectiveSNLen: Int
+        if let advLen = advertisedSNLength, (1...64).contains(advLen), remainingSN >= advLen {
+            effectiveSNLen = advLen
+        } else {
+            effectiveSNLen = remainingSN
+        }
+        let vehicleSN = Data(payload.dropFirst(16).prefix(effectiveSNLen))
         pendingPreCommIndex = idx
         pendingVehicleSN = vehicleSN
         preCommCompleted = true
@@ -336,6 +435,13 @@ public final class NinebotV2ReadOnlySession: NinebotReadOnlySessionProtocol {
             throw NinebotV2CryptoError.notAuthenticated
         }
         return try cipher.encryptTFTProjectionCommand(tftBoard: tftBoard, command: command)
+    }
+
+    public func makeTFTNaviThemeFrame(tftBoard: UInt8, appearance: NinebotTFTNaviThemeAppearance) throws -> (wire: Data, counter: UInt32) {
+        guard isAuthenticated else {
+            throw NinebotV2CryptoError.notAuthenticated
+        }
+        return try cipher.encryptTFTNaviThemeCommand(tftBoard: tftBoard, appearance: appearance)
     }
 
     public func parseEncryptedResponse(_ frame: Data) throws -> NinebotRegisterResponse {

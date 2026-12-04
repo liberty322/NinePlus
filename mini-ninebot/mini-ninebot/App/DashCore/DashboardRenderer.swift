@@ -43,6 +43,7 @@ public final class DashboardRenderer {
     private var dynamicMapBackdrop: CGImage?
     private let powerFX = PowerFXState()
     private let reactiveFX = ReactiveThemeState()
+    private let nitroFX = NitroOverlayFXState()
 
     public init() {
         let defaultKey = PoolSizeKey(width: Self.width, height: Self.height)
@@ -104,68 +105,80 @@ public final class DashboardRenderer {
             fontProvider: self
         )
 
-        let needsZeehoViewport = (screenProfile.id == DashScreenProfile.zeehoSixTwoInch.id)
-        let needsLegacyViewport = !needsZeehoViewport && !theme.capabilities.isReactiveLayout && (renderW != Self.width || renderH != Self.height)
-        if needsZeehoViewport {
-            // Render themes in their native 16:9 reference coordinate space (848x480 with 48px top bar
-            // cropped away since ZEEHO 6.2" draws its own native top/bottom bars outside the 1024x480
-            // video window), then isotropically vector-scale the 848x432 active workspace to 942x480
-            // centered inside 1024x480. Preserves exact 1:1 proportions without editing theme layouts.
-            let srcW = Double(Self.width)
-            let srcH = Double(Self.height)
-            let cropTop = 48.0
-            let activeH = srcH - cropTop
-            let s = min(Double(renderW) / srcW, Double(renderH) / activeH)
-            let fitW = srcW * s
-            let fitH = activeH * s
-            let dx = (Double(renderW) - fitW) * 0.5
-            let dy = (Double(renderH) - fitH) * 0.5
-            let virtualProfile = DashScreenProfile(
-                id: screenProfile.id,
-                displayName: screenProfile.displayName,
-                width: srcW,
-                height: srcH,
-                physicalInches: screenProfile.physicalInches,
-                topInset: cropTop,
-                floatingAnchor: .none,
-                floatingKeepout: nil,
-                brand: screenProfile.brand,
-                screenSize: screenProfile.screenSize
+        stepNitroOverlayFX(fx: nitroFX, s: snapshot, themeKey: theme.rawValue)
+        let nitroFullyOpaque = nitroFX.takeoverMix >= 0.998
+        if !nitroFullyOpaque {
+            let needsZeehoViewport = (screenProfile.id == DashScreenProfile.zeehoSixTwoInch.id)
+            let needsLegacyViewport = !needsZeehoViewport && !theme.capabilities.isReactiveLayout && (renderW != Self.width || renderH != Self.height)
+            if needsZeehoViewport {
+                // Render themes in their native 16:9 reference coordinate space (848x480 with 48px top bar
+                // cropped away since ZEEHO 6.2" draws its own native top/bottom bars outside the 1024x480
+                // video window), then isotropically vector-scale the 848x432 active workspace to 942x480
+                // centered inside 1024x480. Preserves exact 1:1 proportions without editing theme layouts.
+                let srcW = Double(Self.width)
+                let srcH = Double(Self.height)
+                let cropTop = 48.0
+                let activeH = srcH - cropTop
+                let s = min(Double(renderW) / srcW, Double(renderH) / activeH)
+                let fitW = srcW * s
+                let fitH = activeH * s
+                let dx = (Double(renderW) - fitW) * 0.5
+                let dy = (Double(renderH) - fitH) * 0.5
+                let virtualProfile = DashScreenProfile(
+                    id: screenProfile.id,
+                    displayName: screenProfile.displayName,
+                    width: srcW,
+                    height: srcH,
+                    physicalInches: screenProfile.physicalInches,
+                    topInset: cropTop,
+                    floatingAnchor: .none,
+                    floatingKeepout: nil,
+                    brand: screenProfile.brand,
+                    screenSize: screenProfile.screenSize
+                )
+                canvas.save()
+                canvas.clipRect(rect: DashRect(x: dx, y: dy, width: fitW, height: fitH))
+                canvas.translate(dx: dx, dy: dy - cropTop * s)
+                canvas.scale(sx: s, sy: s)
+                canvas.screen = virtualProfile
+            } else if needsLegacyViewport {
+                let fit = NinebotDashboardModel.aspectFitRect(
+                    sourceWidth: Self.width,
+                    sourceHeight: Self.height,
+                    targetWidth: renderW,
+                    targetHeight: renderH
+                )
+                let s = fit.width / Double(Self.width)
+                canvas.save()
+                canvas.clipRect(rect: DashRect(x: fit.x, y: fit.y, width: fit.width, height: fit.height))
+                canvas.translate(dx: fit.x, dy: fit.y)
+                canvas.scale(sx: s, sy: s)
+                canvas.screen = .fiveInch
+            }
+
+            dispatchRegisteredTheme(
+                theme: theme,
+                canvas: canvas,
+                powerFX: powerFX,
+                reactiveFX: reactiveFX,
+                snapshot: snapshot
             )
-            canvas.save()
-            canvas.clipRect(rect: DashRect(x: dx, y: dy, width: fitW, height: fitH))
-            canvas.translate(dx: dx, dy: dy - cropTop * s)
-            canvas.scale(sx: s, sy: s)
-            canvas.screen = virtualProfile
-        } else if needsLegacyViewport {
-            let fit = NinebotDashboardModel.aspectFitRect(
-                sourceWidth: Self.width,
-                sourceHeight: Self.height,
-                targetWidth: renderW,
-                targetHeight: renderH
-            )
-            let s = fit.width / Double(Self.width)
-            canvas.save()
-            canvas.clipRect(rect: DashRect(x: fit.x, y: fit.y, width: fit.width, height: fit.height))
-            canvas.translate(dx: fit.x, dy: fit.y)
-            canvas.scale(sx: s, sy: s)
-            canvas.screen = .fiveInch
+            // Shared rain alert strip on top of every theme (Spec §3.4).
+            drawWeatherAlertBanner(canvas: canvas, s: snapshot)
+
+            if needsZeehoViewport || needsLegacyViewport {
+                canvas.restore()
+                canvas.screen = screenProfile
+            }
         }
 
-        dispatchRegisteredTheme(
-            theme: theme,
+        // Full-bleed pure Nitro Boost takeover (when active) & smooth exit crossfade across all themes & screen profiles.
+        drawNitroWarpOverlay(
             canvas: canvas,
-            powerFX: powerFX,
-            reactiveFX: reactiveFX,
-            snapshot: snapshot
+            fx: nitroFX,
+            s: snapshot,
+            isLightTheme: theme.isLightAppearance
         )
-        // Shared rain alert strip on top of every theme (Spec §3.4).
-        drawWeatherAlertBanner(canvas: canvas, s: snapshot)
-
-        if needsZeehoViewport || needsLegacyViewport {
-            canvas.restore()
-            canvas.screen = screenProfile
-        }
 
         if drawKeepoutGuides {
             drawKeepoutDebugOverlay(canvas: canvas)
@@ -331,12 +344,14 @@ public final class DashboardRenderer {
             return nil
         }
 
-        let candidateBundles: [Bundle] = [
-            Bundle.main,
-            Bundle(for: DashboardRenderer.self)
-        ]
+        var candidateBundles: [Bundle] = []
+        #if SWIFT_PACKAGE
+        candidateBundles.append(Bundle.module)
+        #endif
+        candidateBundles.append(Bundle.main)
+        candidateBundles.append(Bundle(for: DashboardRenderer.self))
 
-        let subdirs: [String?] = ["Resources", nil]
+        let subdirs: [String?] = ["Resources/Firefly", "Firefly", "Resources", nil]
         var foundURL: URL?
         outer: for bundle in candidateBundles {
             for sub in subdirs {

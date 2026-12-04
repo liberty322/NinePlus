@@ -13,6 +13,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
     case daylightClean = "daylight"
     case motoSport = "motosport"
     case hyperdrive = "hyper"
+    case firefly = "firefly"
     case bladeSport = "blade"
     case kinetikRace = "kinetik"
     case virtualCockpit = "cockpit"
@@ -44,6 +45,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return .official
         case .motoSport: return .official
         case .hyperdrive: return .official
+        case .firefly: return .official
         case .bladeSport: return .official
         case .kinetikRace: return .official
         case .virtualCockpit: return .official
@@ -71,6 +73,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return true
         case .motoSport: return false
         case .hyperdrive: return false
+        case .firefly: return false
         case .bladeSport: return false
         case .kinetikRace: return false
         case .virtualCockpit: return false
@@ -94,6 +97,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: false)
         case .motoSport: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: false)
         case .hyperdrive: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: false)
+        case .firefly: return ThemeCapabilities(isReactiveLayout: false, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: true)
         case .bladeSport: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: false)
         case .kinetikRace: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: false)
         case .virtualCockpit: return ThemeCapabilities(isReactiveLayout: true, supportsNavigation: true, usesMapBackdrop: true, isContinuousDynamic: false)
@@ -117,6 +121,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
         case .motoSport: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
         case .hyperdrive: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
+        case .firefly: return ThemeCompatibility(brands: [.ninebot], screens: [.fiveInch], supportsAllBrands: false, supportsAllScreens: false)
         case .bladeSport: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
         case .kinetikRace: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
         case .virtualCockpit: return ThemeCompatibility(brands: [.ninebot, .zeeho], screens: [.fourThreeInch, .fiveInch, .sixTwoInch, .sevenInch], supportsAllBrands: true, supportsAllScreens: true)
@@ -140,6 +145,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return [.minimal]
         case .motoSport: return [.racing, .mechanical]
         case .hyperdrive: return [.scifi]
+        case .firefly: return [.scifi]
         case .bladeSport: return [.racing]
         case .kinetikRace: return [.racing]
         case .virtualCockpit: return [.mechanical, .racing]
@@ -179,6 +185,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return "极简高亮"
         case .motoSport: return "Moto Sport"
         case .hyperdrive: return "超维引擎"
+        case .firefly: return "流萤 · 萨姆"
         case .bladeSport: return "锋线竞速"
         case .kinetikRace: return "动能竞速"
         case .virtualCockpit: return "超跑座舱"
@@ -201,6 +208,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return "强光白底"
         case .motoSport: return "机车 TFT 运动"
         case .hyperdrive: return "曲速反应堆"
+        case .firefly: return "Live2D 萨姆"
         case .bladeSport: return "折线功率条"
         case .kinetikRace: return "中置功率环"
         case .virtualCockpit: return "金属红针表盘"
@@ -223,6 +231,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return "超大高对比字号 · 强光直视 · 响应式导航"
         case .motoSport: return "机车运动 TFT · 172pt 主车速 · 动态能量梯尺"
         case .hyperdrive: return "曲速星流 · 反应堆速度环 · 随速旋转涡轮"
+        case .firefly: return "崩铁流萤 Live2D · 萨姆光翼觉醒 · 萤火燃烧特效"
         case .bladeSport: return "折线功率条 · 超大斜体车速 · 橙黑运动风"
         case .kinetikRace: return "中置功率弧环 · 红白竞速美学 · 峰值动态光晕"
         case .virtualCockpit: return "金属红针表盘 · 响应式圆表 · 双侧对称数据区"
@@ -246,6 +255,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return "白底黑字日间高反差风格：纯白底色配粗黑超大号车速、高对比度进度刻度条与深色紧凑胎压/电量读数，大幅抑制正午户外强光反射，烈日直视依然一眼可读。"
         case .motoSport: return "机车全彩 TFT 座舱风格：高挑斜体超大车速搭配经典弧形拐角三色渐升速度带与 20 段锥形功率/纵向 G 量程弧，左侧配备可随导航热插拔动态折叠的 9 阶斜切电量阶梯柱与紧凑胎压栏。"
         case .hyperdrive: return "超维环形反应堆风格：分段式圆形速度主环配合随里程旋转的装饰外环与功率/纵向 G 能量弧，发起高德导航时主环平滑平移让位，科技感与信息清晰度兼得。"
+        case .firefly: return "崩坏星穹铁道流萤主题仪表：多层骨骼驱动伪 Live2D 呼吸眨眼立绘与随速飘动长发，叠加萨姆四型完全燃烧等离子光翼与萤火粒子特效。（非商业同人致敬二创，角色与游戏标识版权归米哈游《崩坏：星穹铁道》所有）"
         case .bladeSport: return "橙黑锋锐折线运动风格：超大斜体主车速搭配折线形功率/纵向 G 推进带与动能回收槽，右侧无框直显实时功率、峰值功率与骑行统计，支持导航视口动态让位。"
         case .kinetikRace: return "红白中置功率圆环风格：居中的开放式能量环直显实时整瓦功率输出与左下动能回收（无功率时同环切换为纵向 G 值），搭配底部无框能量条、右侧遥测读数与可插拔导航视口。"
         case .virtualCockpit: return "双表盘金属座舱风格：居中机械指针车速大表盘配红区警告刻度，左上配置功率/纵向 G 共用副圆表，搭配无框对称遥测读数、紧凑胎压条与可插拔导航视口，兼顾经典机械质感与现代清晰度。"
@@ -255,7 +265,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .windline: return "骑手望向中央时速，靛蓝弯线接入双向负载条。底部并排显示本次极速、当前时间与单程里程，导航开启时骑手让位。"
         case .orbitalPost: return "星兔沿深蓝夜空送信，月牙环抱实时车速与负载。左下显示当前时间，右侧依次显示本次极速和单程里程，导航开启时替换星兔。"
         case .moon: return "纯矢量月球居中承载大车速，月面外的光环在静止时偏冷蓝、输出功率时转暖橙红、动能回收时转绿，左侧弧线同步显示驱动与回收；下方整瓦功率/纵向 G 共用读数，底部无框排布时间、电压、里程、电量与续航，导航时地图自动让位。"
-        case .lightDots: return "黑底点阵画布上，居中的金色光点环以固定 0.32 秒节拍向外扩散冲击波，静止待命显示 READY，起步后切换为大车速；下方整瓦功率/纵向 G 共用读数，底部无框排布时间、电压、里程、电量与续航，导航时地图自动让位。"
+        case .lightDots: return "黑底点阵画布上，始终居中的金色光点环以固定 0.32 秒节拍向外扩散全屏冲击波，静止待命显示 READY，起步后切换为居中放大车速；正下方中轴对齐整瓦功率/纵向 G 共用读数，开启导航时左侧挂载地图且车速保持居中，无导航时左侧留空。"
         case .pocketArcade: return "橙色街机显示实时时速，底栏两侧常驻本次极速与当前时间。骑手上方显示整瓦功率或纵向 G，开启导航后骑手切换为路线并避开原车浮窗。"
         case .coinOp: return "亮紫棋盘中央的红橙街机显示时速与实时功率（仅手机测速时显示纵向 G 值），左右计分区常驻本次极速和当前时间，底部记录单程里程。导航出现时占用上方空位。"
         }
@@ -269,6 +279,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return "@Fancy"
         case .motoSport: return "@Fancy"
         case .hyperdrive: return "@Fancy"
+        case .firefly: return "@Fancy"
         case .bladeSport: return "@Fancy"
         case .kinetikRace: return "@Fancy"
         case .virtualCockpit: return "@Fancy"
@@ -292,6 +303,7 @@ public enum DashboardTheme: String, CaseIterable, Codable, Sendable, Identifiabl
         case .daylightClean: return "https://github.com/zyfzsi"
         case .motoSport: return "https://github.com/zyfzsi"
         case .hyperdrive: return "https://github.com/zyfzsi"
+        case .firefly: return "https://github.com/zyfzsi"
         case .bladeSport: return "https://github.com/zyfzsi"
         case .kinetikRace: return "https://github.com/zyfzsi"
         case .virtualCockpit: return "https://github.com/zyfzsi"
@@ -322,6 +334,7 @@ public func dispatchRegisteredTheme(
     case .daylightClean: drawDaylightCleanTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
     case .motoSport: drawMotoSportTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
     case .hyperdrive: drawHyperdriveTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
+    case .firefly: drawFireflyRegisteredTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
     case .bladeSport: drawBladeSportTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
     case .kinetikRace: drawKinetikRaceTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)
     case .virtualCockpit: drawVirtualCockpitTheme(canvas: canvas, powerFX: powerFX, reactiveFX: reactiveFX, s: snapshot)

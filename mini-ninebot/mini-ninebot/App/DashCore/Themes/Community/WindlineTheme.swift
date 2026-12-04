@@ -255,21 +255,21 @@ private func windScore(_ c: DashCanvas, _ x: Double, _ label: String, _ value: S
     windType(c, value, x, 432.0, size, windCream, DashTextAlign.left)
 }
 
-// Compact wheel metrics share the same coordinate transform on every screen.
+// Compact wheel metrics share the same coordinate transform on every screen (Spec v3.3: no `bar` unit, enlarged legibility).
 private func windWheel(_ c: DashCanvas, _ tag: String, _ pressure: Double?, _ temperature: Double?, _ x: Double, _ y: Double, _ alpha: Double) {
     let p = pressure ?? 2.4
     let t = temperature ?? 25.0
     let critical = p < 1.55 || p > 3.35 || t >= 62.0
     let warning = p < 1.85 || p > 3.10 || t >= 52.0
     let dot = critical ? windPalette.accentDanger : (warning ? windPalette.accentWarn : windPalette.accentRegen)
-    let bar = pressure == nil ? "--" : fmt1(p)
+    let pressureText = pressure == nil ? "--" : fmt1(p)
     let degrees = temperature == nil ? "--" : fmt0(t)
-    c.fillCircle(cx: x, cy: y, radius: 2.6, color: withAlpha(dot, alpha))
+    c.fillCircle(cx: x, cy: y, radius: 3.1, color: withAlpha(dot, alpha))
     let color = withAlpha(windBlue, alpha)
-    windType(c, tag, x + 8.0, y, 12.0, color, DashTextAlign.left)
-    windType(c, bar, x + 47.0, y, 15.5, color, DashTextAlign.right)
-    windType(c, "bar", x + 54.0, y, 11.5, color, DashTextAlign.left)
-    windType(c, "\(degrees)°C", x + 82.0, y, 12.0, color, DashTextAlign.left)
+    let numColor = withAlpha(critical ? windPalette.accentDanger : (warning ? windPalette.accentWarn : windCream), alpha)
+    windType(c, tag, x + 9.0, y, 14.0, color, DashTextAlign.left)
+    windType(c, pressureText, x + 55.0, y, 18.0, numColor, DashTextAlign.right)
+    windType(c, "\(degrees)°C", x + 63.0, y, 14.0, color, DashTextAlign.left)
 }
 
 public func drawWindlineTheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX: ReactiveThemeState, s: TelemetrySnapshot) {

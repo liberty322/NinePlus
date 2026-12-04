@@ -14,6 +14,7 @@ import Security
 final class KeychainCredentialStore: NinebotCredentialStoreProtocol {
     private let service = "com.zyfzsi.ninebotdash.ble"
     private let credentialsAccount = "ble_v2_credentials"
+    private let pairedCredentialsAccount = "ble_paired_credentials"
     private let profileAccount = "vehicle_profile"
     private let amapKeyAccount = "amap_web_service_key"
 
@@ -29,6 +30,20 @@ final class KeychainCredentialStore: NinebotCredentialStoreProtocol {
 
     func deleteCredentials() throws {
         try deleteItem(account: credentialsAccount)
+    }
+
+    func loadPairedCredentials() throws -> NinebotBLECredentials? {
+        guard let data = try readItem(account: pairedCredentialsAccount) else { return nil }
+        return try JSONDecoder().decode(NinebotBLECredentials.self, from: data)
+    }
+
+    func savePairedCredentials(_ credentials: NinebotBLECredentials) throws {
+        let data = try JSONEncoder().encode(credentials)
+        try writeItem(data: data, account: pairedCredentialsAccount)
+    }
+
+    func deletePairedCredentials() throws {
+        try deleteItem(account: pairedCredentialsAccount)
     }
 
     func loadProfile() throws -> NinebotVehicleProfile? {

@@ -437,9 +437,9 @@ private func drawTrackBottomStrip(
         )
         let innerTP = DashRect(
             x: tpZone.minX + mWx(m, 4.0),
-            y: tpZone.minY + mHy(m, 42.0),
+            y: tpZone.minY + mHy(m, 38.0),
             width: dMax(60.0, tpZone.width - mWx(m, 8.0)),
-            height: mHy(m, 34.0)
+            height: dMax(mHy(m, 42.0), tpZone.height - mHy(m, 44.0))
         )
         drawTirePressureWidget(canvas: canvas, rect: innerTP, ctx: ctx, pal: pal, showFrame: false)
     }

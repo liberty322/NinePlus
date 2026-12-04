@@ -321,6 +321,42 @@ public struct WeatherReading: Equatable, Sendable {
     }
 }
 
+/// Live Nitro Boost (`氮气模式`) state carried in `TelemetrySnapshot` (exact twin of Kotlin `NitroReading`).
+///
+/// Mirrors the official 3-state progress semantics (`isOpen == false` -> disabled gray;
+/// `isOpen && (isActive || levelPercent >= 99.5)` -> surge/full highlight; else -> accumulation)
+/// while `isActive` drives the global frameless purple shuttle + dual side strobe overlay.
+public struct NitroReading: Equatable, Sendable {
+    public var isEnabled: Bool
+    public var hasTank: Bool
+    public var isOpen: Bool
+    public var isActive: Bool
+    public var levelPercent: Double
+    public var intensity: Double
+    public var isFactorySource: Bool
+    public var colorId: String
+
+    public init(
+        isEnabled: Bool = false,
+        hasTank: Bool = false,
+        isOpen: Bool = false,
+        isActive: Bool = false,
+        levelPercent: Double = 0,
+        intensity: Double = 0,
+        isFactorySource: Bool = false,
+        colorId: String = "purple"
+    ) {
+        self.isEnabled = isEnabled
+        self.hasTank = hasTank
+        self.isOpen = isOpen
+        self.isActive = isActive
+        self.levelPercent = levelPercent
+        self.intensity = intensity
+        self.isFactorySource = isFactorySource
+        self.colorId = colorId
+    }
+}
+
 /// Immutable telemetry frame consumed by the offscreen renderer.
 public struct TelemetrySnapshot: Sendable {
     public var speedKmh: Double
@@ -387,6 +423,9 @@ public struct TelemetrySnapshot: Sendable {
     /// Amap weather + rain alert (empty until an Amap Key and GPS fix are available).
     public var weather: WeatherReading
 
+    /// Global Nitro Boost (`氮气模式`) live state (factory `0x01:0x5E` or cross-power algorithmic boost).
+    public var nitro: NitroReading
+
     public init(
         speedKmh: Double = 0,
         maxSpeedKmh: Double = 0,
@@ -424,7 +463,8 @@ public struct TelemetrySnapshot: Sendable {
         tirePressure: TirePressureReading = TirePressureReading(),
         vehicleTripDistanceKm: Double? = nil,
         vehicleRunningTimeSec: TimeInterval? = nil,
-        weather: WeatherReading = WeatherReading()
+        weather: WeatherReading = WeatherReading(),
+        nitro: NitroReading = NitroReading()
     ) {
         self.speedKmh = speedKmh
         self.maxSpeedKmh = maxSpeedKmh
@@ -463,6 +503,7 @@ public struct TelemetrySnapshot: Sendable {
         self.vehicleTripDistanceKm = vehicleTripDistanceKm
         self.vehicleRunningTimeSec = vehicleRunningTimeSec
         self.weather = weather
+        self.nitro = nitro
     }
 
     /// Prefers Gen2 original vehicle trip distance (`0x01:0xB9`) when live & non-simulated, falling back to App stats.

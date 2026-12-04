@@ -447,30 +447,33 @@ private func pocketVehicleReadings(_ canvas: DashCanvas, _ bounds: DashRect, _ c
     let cell = dMin(box.width / 36.0, box.height / 27.0)
     let body = DashRect(x: box.x + box.width * 0.08, y: box.y + box.height * 0.36 - 3.0 * cell, width: 12.0 * cell, height: 6.0 * cell)
     let muted = pocketPalette.textMuted
-    canvas.fillRect(rect: body, color: muted)
-    canvas.fillRect(rect: DashRect(x: body.maxX, y: body.y + 2.0 * cell, width: cell, height: 2.0 * cell), color: muted)
-    canvas.fillRect(rect: body.insetBy(dx: cell, dy: cell), color: pocketRail)
-    let pct = ctx.battery.percent ?? 0
-    let color = pct <= 15 ? pocketPalette.accentDanger : pocketMint
-    for i in 0..<4 {
-        if pct > i * 25 {
-            canvas.fillRect(rect: DashRect(x: body.x + (1.5 + 2.5 * toDouble(i)) * cell, y: body.y + cell * 1.5,
-                                           width: cell * 1.75, height: cell * 3.0), color: color)
-        }
-    }
     let voltage = ctx.battery.voltageText
-    let percentBox = voltage == nil ? pocketBox(box, 0.35, 0.25, 0.60, 0.22) : pocketBox(box, 0.31, 0.25, 0.34, 0.22)
-    pocketLabel(canvas, ctx.battery.percentText, percentBox, muted)
+    if let pct = ctx.battery.percent {
+        canvas.fillRect(rect: body, color: muted)
+        canvas.fillRect(rect: DashRect(x: body.maxX, y: body.y + 2.0 * cell, width: cell, height: 2.0 * cell), color: muted)
+        canvas.fillRect(rect: body.insetBy(dx: cell, dy: cell), color: pocketRail)
+        let color = pct <= 15 ? pocketPalette.accentDanger : pocketMint
+        for i in 0..<4 {
+            if pct > i * 25 {
+                canvas.fillRect(rect: DashRect(x: body.x + (1.5 + 2.5 * toDouble(i)) * cell, y: body.y + cell * 1.5,
+                                               width: cell * 1.75, height: cell * 3.0), color: color)
+            }
+        }
+        let percentBox = voltage == nil ? pocketBox(box, 0.35, 0.25, 0.60, 0.22) : pocketBox(box, 0.31, 0.25, 0.34, 0.22)
+        pocketLabel(canvas, ctx.battery.percentText, percentBox, muted)
+    }
     if let volts = voltage {
-        canvas.drawText(text: volts, x: box.x + box.width * 0.83, y: box.y + box.height * 0.36,
+        let x = ctx.battery.percent == nil ? box.midX : box.x + box.width * 0.83
+        canvas.drawText(text: volts, x: x, y: box.y + box.height * 0.36,
                         size: dMin(box.height * 0.17, box.width * 0.10), weight: DashFontWeight.semibold,
                         color: muted, align: DashTextAlign.center, monoDigits: true)
     }
     let range = ctx.s.vehicleRangeKm ?? -1.0
-    let value = range >= 0.0 && range < 6553.5 ? "\(fmt0(range)) KM" : "-- KM"
-    canvas.drawText(text: "续航", x: body.midX, y: box.y + box.height * 0.74, size: box.height * 0.18,
-                    weight: DashFontWeight.semibold, color: muted, align: DashTextAlign.center)
-    pocketLabel(canvas, value, pocketBox(box, 0.34, 0.63, 0.62, 0.22), muted)
+    if range >= 0.0 && range < 6553.5 {
+        canvas.drawText(text: "续航", x: body.midX, y: box.y + box.height * 0.74, size: box.height * 0.18,
+                        weight: DashFontWeight.semibold, color: muted, align: DashTextAlign.center)
+        pocketLabel(canvas, "\(fmt0(range)) KM", pocketBox(box, 0.34, 0.63, 0.62, 0.22), muted)
+    }
 }
 
 public func drawPocketArcadeTheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX: ReactiveThemeState, s: TelemetrySnapshot) {

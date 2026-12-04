@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Fancy (zyfzsi) <https://github.com/zyfzsi/NinebotDash>
 // SPDX-License-Identifier: GPL-3.0-only
 // Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
+// Modified 2026-12-04 by chang797 for upstream review.
 
 import Foundation
 
@@ -88,11 +89,8 @@ public enum TelemetrySourceArbiter {
         }
 
         // Freshness checks (6.0s monotonic window)
-        let ctrlSpeedAge: TimeInterval? = activeControllerConnected
-            ? (controllerTelemetry.lastSpeedUpdatedUptime.map { max(0, nowUptime - $0) }
-                ?? controllerTelemetry.lastSpeedUpdatedAt.map { max(0, Date().timeIntervalSince($0)) })
-            : nil
-        let ctrlSpeedFresh = ctrlSpeedAge.map { $0 < 6.0 } ?? false
+        let now = Date()
+        let ctrlSpeedAge = activeControllerConnected ? controllerTelemetry.speedAge(at: nowUptime, now: now) : nil
 
         let nbSpeedAge: TimeInterval? = ninebotConnected
             ? (ninebotTelemetry.lastSpeedUpdatedUptime.map { max(0, nowUptime - $0) }
@@ -111,7 +109,8 @@ public enum TelemetrySourceArbiter {
         // 1. External Controller live speed (if enabled, connected, useControllerSpeed, fresh)
         // 2. Ninebot BLE live speed (if connected, preferNinebotBLE, fresh)
         // 3. Phone GPS+IMU (baseGpsSnapshot)
-        if activeControllerConnected, useControllerSpeed, ctrlSpeedFresh, let ctrlSpeed = controllerTelemetry.speedKmh {
+        if activeControllerConnected, useControllerSpeed,
+           let ctrlSpeed = controllerTelemetry.freshSpeedKmh(at: nowUptime, now: now) {
             let appliedImuDelta = computeSafeControllerLeadDelta(
                 rawSpeedKmh: ctrlSpeed,
                 powerWatts: controllerTelemetry.powerWatts,
@@ -160,7 +159,7 @@ public enum TelemetrySourceArbiter {
             switchReason = "已切换为九号蓝牙实时车速"
         } else if activeControllerConnected && !useControllerSpeed {
             switchReason = "外接控制器已关闭车速接管，使用手机测速（保留控制器实时功率与电压）"
-        } else if activeControllerConnected, let age = ctrlSpeedAge, age >= 6.0 {
+        } else if activeControllerConnected, let age = ctrlSpeedAge, age >= ExternalControllerTelemetry.speedFreshnessInterval {
             switchReason = String(format: "控制器车速超过 %.1fs 未更新，临时回退手机测速", age)
         } else if ninebotConnected && !preferNinebotBLE {
             switchReason = "已切换为 GPS+IMU（设置中关闭了蓝牙优先）"

@@ -535,27 +535,30 @@ private func coinScores(_ c: DashCanvas, _ left: DashRect, _ right: DashRect, _ 
 }
 
 private func coinBattery(_ c: DashCanvas, _ box: DashRect, _ ctx: DashThemeContext) {
-    let p = dMin(box.height / 17.5, box.width / 43.0)
-    let body = DashRect(x: box.minX + box.width * 0.045, y: box.midY - 3.0 * p, width: 15.0 * p, height: 6.0 * p)
-    c.fillRect(rect: body, color: coinInk)
-    c.fillRect(rect: DashRect(x: body.maxX, y: body.y + p, width: p, height: 4.0 * p), color: coinInk)
-    c.fillRect(rect: body.insetBy(dx: p, dy: p), color: coinWhite)
-    c.fillRect(rect: body.insetBy(dx: 1.5 * p, dy: 1.5 * p), color: coinInk)
-    let pct = ctx.battery.percent ?? 0
-    let color = pct <= 15 ? coinPalette.accentDanger : coinMint
-    for i in 0..<6 {
-        if pct * 6 > i * 100 {
-            c.fillRect(rect: DashRect(x: body.x + (1.9 + toDouble(i) * 1.95) * p, y: body.y + 1.75 * p,
-                                      width: 1.5 * p, height: 2.5 * p), color: color)
-        }
-    }
     let volts = ctx.battery.voltageText
     let center = box.x + box.width * 0.65
-    let y = volts == nil ? box.midY : box.y + box.height * 0.35
-    c.drawText(text: ctx.battery.percentText, x: center, y: y, size: dMin(box.height * 0.42, box.width * 0.19),
-               weight: DashFontWeight.bold, color: coinSoftWhite, align: DashTextAlign.center, monoDigits: true)
+    if let pct = ctx.battery.percent {
+        let p = dMin(box.height / 17.5, box.width / 43.0)
+        let body = DashRect(x: box.minX + box.width * 0.045, y: box.midY - 3.0 * p, width: 15.0 * p, height: 6.0 * p)
+        c.fillRect(rect: body, color: coinInk)
+        c.fillRect(rect: DashRect(x: body.maxX, y: body.y + p, width: p, height: 4.0 * p), color: coinInk)
+        c.fillRect(rect: body.insetBy(dx: p, dy: p), color: coinWhite)
+        c.fillRect(rect: body.insetBy(dx: 1.5 * p, dy: 1.5 * p), color: coinInk)
+        let color = pct <= 15 ? coinPalette.accentDanger : coinMint
+        for i in 0..<6 {
+            if pct * 6 > i * 100 {
+                c.fillRect(rect: DashRect(x: body.x + (1.9 + toDouble(i) * 1.95) * p, y: body.y + 1.75 * p,
+                                          width: 1.5 * p, height: 2.5 * p), color: color)
+            }
+        }
+        let y = volts == nil ? box.midY : box.y + box.height * 0.35
+        c.drawText(text: ctx.battery.percentText, x: center, y: y, size: dMin(box.height * 0.42, box.width * 0.19),
+                   weight: DashFontWeight.bold, color: coinSoftWhite, align: DashTextAlign.center, monoDigits: true)
+    }
     if let label = volts {
-        c.drawText(text: label, x: center, y: box.y + box.height * 0.74, size: dMin(mSp(ctx.metrics, 16.0), box.height * 0.25),
+        let x = ctx.battery.percent == nil ? box.midX : center
+        let y = ctx.battery.percent == nil ? box.midY : box.y + box.height * 0.74
+        c.drawText(text: label, x: x, y: y, size: dMin(mSp(ctx.metrics, 16.0), box.height * 0.25),
                    weight: DashFontWeight.semibold, color: coinSoftWhite, align: DashTextAlign.center, monoDigits: true)
     }
 }
@@ -590,9 +593,10 @@ public func drawCoinOpTheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveF
     canvas.drawText(text: distance, x: safe.midX, y: safe.midY, size: tripSize,
                     weight: DashFontWeight.bold, color: coinWhite, align: DashTextAlign.center, monoDigits: true)
     let range = s.vehicleRangeKm ?? -1.0
-    let rangeText = range >= 0.0 && range < 6553.5 ? "续航  \(fmt0(range)) km" : "续航  -- km"
-    canvas.drawText(text: rangeText, x: safe.maxX - safe.width * 0.005, y: safe.midY, size: dMin(mSp(ctx.metrics, 23.0), safe.width * 0.036),
-                    weight: DashFontWeight.semibold, color: coinSoftWhite, align: DashTextAlign.right, monoDigits: true)
+    if range >= 0.0 && range < 6553.5 {
+        canvas.drawText(text: "续航  \(fmt0(range)) km", x: safe.maxX - safe.width * 0.005, y: safe.midY, size: dMin(mSp(ctx.metrics, 23.0), safe.width * 0.036),
+                        weight: DashFontWeight.semibold, color: coinSoftWhite, align: DashTextAlign.right, monoDigits: true)
+    }
 
     // A lower native window on the navigation side raises the score. Keep the
     // standard dock and animation, shortening the map to the free height above it.

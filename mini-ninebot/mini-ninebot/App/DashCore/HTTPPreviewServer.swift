@@ -10,6 +10,9 @@ public struct PreviewStatusPayload: Codable, Sendable {
     public var demoMode: Bool
     public var demoNavEnabled: Bool
     public var demoTirePressureEnabled: Bool
+    public var demoNitroState: String
+    public var nitroColor: String
+    public var nitroActive: Bool
     public var speedKmh: Double
     public var maxSpeedKmh: Double
     public var tripDistanceKm: Double
@@ -41,6 +44,9 @@ public struct PreviewStatusPayload: Codable, Sendable {
         demoMode: Bool,
         demoNavEnabled: Bool = false,
         demoTirePressureEnabled: Bool = true,
+        demoNitroState: String = "auto",
+        nitroColor: String = "purple",
+        nitroActive: Bool = false,
         speedKmh: Double,
         maxSpeedKmh: Double,
         tripDistanceKm: Double,
@@ -71,6 +77,9 @@ public struct PreviewStatusPayload: Codable, Sendable {
         self.demoMode = demoMode
         self.demoNavEnabled = demoNavEnabled
         self.demoTirePressureEnabled = demoTirePressureEnabled
+        self.demoNitroState = demoNitroState
+        self.nitroColor = nitroColor
+        self.nitroActive = nitroActive
         self.speedKmh = speedKmh
         self.maxSpeedKmh = maxSpeedKmh
         self.tripDistanceKm = tripDistanceKm
@@ -111,9 +120,17 @@ public final class HTTPPreviewServer {
     private let queue = DispatchQueue(label: "NinebotDash.http", qos: .utility)
     private let lock = NSLock()
 
+    private static let maxStreamClients = 6
+
     private var listener: NWListener?
+    private var serverGeneration: UInt64 = 0
     private var streamClients: [UUID: StreamClient] = [:]
+    private var stallSweepTimer: DispatchSourceTimer?
     private var activeStreamClientCount: Int = 0
+    private var jpegCachePrimed: Bool = false
+    private var statusCachePrimed: Bool = false
+    private var pendingBroadcastJPEG: Data?
+    private var broadcastScheduled: Bool = false
     private var latestJPEG: Data?
     private var latestStatus = PreviewStatusPayload(
         theme: DashboardTheme.cyberSport.rawValue,
@@ -144,6 +161,9 @@ public final class HTTPPreviewServer {
     public var onSetDemoMode: ((Bool) -> Void)?
     public var onAction: ((String) -> Void)?
     public var onRequestLogs: (() -> String)?
+    public var onRequestSnapshot: (() -> Data?)?
+    public var onRequestStatus: (() -> PreviewStatusPayload?)?
+    public var onStreamClientCountChanged: ((Int) -> Void)?
     public var onLog: ((String) -> Void)?
     public var onReady: ((UInt16) -> Void)?
 
@@ -151,6 +171,7 @@ public final class HTTPPreviewServer {
         let id: UUID
         let connection: NWConnection
         var inFlight = false
+        var inFlightSince: TimeInterval = 0
 
         init(id: UUID, connection: NWConnection) {
             self.id = id
@@ -174,34 +195,71 @@ public final class HTTPPreviewServer {
     public func stop() {
         queue.async { [weak self] in
             guard let self else { return }
+            self.serverGeneration &+= 1
+            self.stallSweepTimer?.cancel()
+            self.stallSweepTimer = nil
             self.listener?.cancel()
             self.listener = nil
             for client in self.streamClients.values {
                 client.connection.cancel()
             }
             self.streamClients.removeAll()
-            self.lock.withLock { self.activeStreamClientCount = 0 }
+            self.lock.withLock {
+                self.jpegCachePrimed = false
+                self.statusCachePrimed = false
+                self.pendingBroadcastJPEG = nil
+                self.broadcastScheduled = false
+            }
+            self.syncStreamClientCountOnQueue()
             self.isRunning = false
         }
     }
 
     public func updateFrame(jpeg: Data, status: PreviewStatusPayload) {
-        lock.withLock {
+        let shouldDispatch: Bool = lock.withLock {
             latestJPEG = jpeg
             latestStatus = status
+            if activeStreamClientCount > 0 {
+                jpegCachePrimed = true
+                statusCachePrimed = true
+                pendingBroadcastJPEG = jpeg
+                if !broadcastScheduled {
+                    broadcastScheduled = true
+                    return true
+                }
+            }
+            return false
         }
-        queue.async { [weak self] in
-            self?.broadcastFrameOnQueue(jpeg)
+        if shouldDispatch {
+            queue.async { [weak self] in
+                self?.drainPendingBroadcastOnQueue()
+            }
         }
     }
 
     public func updateStatus(_ status: PreviewStatusPayload) {
         lock.withLock {
             latestStatus = status
+            if activeStreamClientCount > 0 {
+                statusCachePrimed = true
+            }
         }
     }
 
+    private func drainPendingBroadcastOnQueue() {
+        let jpeg: Data? = lock.withLock {
+            let next = pendingBroadcastJPEG
+            pendingBroadcastJPEG = nil
+            broadcastScheduled = false
+            return next
+        }
+        guard let jpeg else { return }
+        broadcastFrameOnQueue(jpeg)
+    }
+
     private func startOnQueue(port requestedPort: UInt16) {
+        serverGeneration &+= 1
+        let expectedGen = serverGeneration
         do {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
@@ -210,7 +268,7 @@ public final class HTTPPreviewServer {
             self.listener = listener
 
             listener.stateUpdateHandler = { [weak self] state in
-                guard let self else { return }
+                guard let self, self.serverGeneration == expectedGen else { return }
                 switch state {
                 case .ready:
                     let actualPort = listener.port?.rawValue ?? requestedPort
@@ -229,7 +287,11 @@ public final class HTTPPreviewServer {
             }
 
             listener.newConnectionHandler = { [weak self] connection in
-                self?.handleConnection(connection)
+                guard let self, self.serverGeneration == expectedGen else {
+                    connection.cancel()
+                    return
+                }
+                self.handleConnection(connection, generation: expectedGen)
             }
             listener.start(queue: queue)
         } catch {
@@ -237,15 +299,15 @@ public final class HTTPPreviewServer {
         }
     }
 
-    private func handleConnection(_ connection: NWConnection) {
+    private func handleConnection(_ connection: NWConnection, generation: UInt64) {
         connection.start(queue: queue)
-        receiveRequest(connection, buffer: Data())
+        receiveRequest(connection, buffer: Data(), generation: generation)
     }
 
-    private func receiveRequest(_ connection: NWConnection, buffer: Data) {
+    private func receiveRequest(_ connection: NWConnection, buffer: Data, generation: UInt64) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, isComplete, error in
             guard let self else { return }
-            if error != nil {
+            if error != nil || self.serverGeneration != generation {
                 connection.cancel()
                 return
             }
@@ -255,7 +317,7 @@ public final class HTTPPreviewServer {
             if let headerEnd = accum.range(of: Data("\r\n\r\n".utf8)) {
                 let headerData = accum[..<headerEnd.lowerBound]
                 let headerStr = String(data: headerData, encoding: .utf8) ?? ""
-                self.route(headerStr, on: connection)
+                self.route(headerStr, on: connection, generation: generation)
                 return
             }
 
@@ -263,11 +325,11 @@ public final class HTTPPreviewServer {
                 connection.cancel()
                 return
             }
-            self.receiveRequest(connection, buffer: accum)
+            self.receiveRequest(connection, buffer: accum, generation: generation)
         }
     }
 
-    private func route(_ rawHeader: String, on connection: NWConnection) {
+    private func route(_ rawHeader: String, on connection: NWConnection, generation: UInt64) {
         let firstLine = rawHeader.components(separatedBy: "\r\n").first ?? ""
         let parts = firstLine.split(separator: " ")
         guard parts.count >= 2 else {
@@ -278,19 +340,28 @@ public final class HTTPPreviewServer {
         let comps = URLComponents(string: "http://localhost" + target)
         let path = comps?.path ?? "/"
         let query = Dictionary(
-            uniqueKeysWithValues: (comps?.queryItems ?? []).compactMap { item -> (String, String)? in
+            (comps?.queryItems ?? []).compactMap { item -> (String, String)? in
                 guard let val = item.value else { return nil }
                 return (item.name, val)
-            }
+            },
+            uniquingKeysWith: { _, latest in latest }
         )
 
         switch path {
         case "/", "/index.html":
-            let html = Data(Self.viewerHTML.utf8)
+            let html = Data(Self.makeViewerHTML(allowThemeSwitch: onSelectTheme != nil).utf8)
             sendResponse(connection, status: "200 OK", contentType: "text/html; charset=utf-8", body: html)
 
         case "/frame.jpg", "/snapshot.jpg":
-            let jpeg = lock.withLock { latestJPEG }
+            let (useStreamCache, cached) = lock.withLock { (activeStreamClientCount > 0 && jpegCachePrimed, latestJPEG) }
+            let jpeg: Data?
+            if useStreamCache, let cached {
+                jpeg = cached
+            } else if let onDemand = onRequestSnapshot?() {
+                jpeg = onDemand
+            } else {
+                jpeg = cached
+            }
             if let jpeg {
                 sendResponse(connection, status: "200 OK", contentType: "image/jpeg", body: jpeg)
             } else {
@@ -299,10 +370,16 @@ public final class HTTPPreviewServer {
             }
 
         case "/stream":
-            startMJPEGStream(on: connection)
+            startMJPEGStream(on: connection, generation: generation)
 
         case "/api/status":
-            let payload = lock.withLock { latestStatus }
+            let useStreamCache = lock.withLock { activeStreamClientCount > 0 && statusCachePrimed }
+            let payload: PreviewStatusPayload
+            if useStreamCache {
+                payload = lock.withLock { latestStatus }
+            } else {
+                payload = onRequestStatus?() ?? lock.withLock { latestStatus }
+            }
             let encoded = (try? JSONEncoder().encode(payload)) ?? Data("{}".utf8)
             sendResponse(connection, status: "200 OK", contentType: "application/json; charset=utf-8", body: encoded)
 
@@ -321,6 +398,11 @@ public final class HTTPPreviewServer {
             )
 
         case "/api/theme":
+            guard onSelectTheme != nil else {
+                sendResponse(connection, status: "403 Forbidden", contentType: "application/json",
+                             body: Data("{\"ok\":false,\"error\":\"theme switching is only allowed in app\"}".utf8))
+                return
+            }
             if let name = query["name"], let theme = DashboardTheme.fromSaved(name) {
                 DispatchQueue.main.async { [weak self] in
                     self?.onSelectTheme?(theme)
@@ -381,22 +463,97 @@ public final class HTTPPreviewServer {
         })
     }
 
-    private func startMJPEGStream(on connection: NWConnection) {
+    private func syncStreamClientCountOnQueue() {
+        let count = streamClients.count
+        if count == 0 {
+            stallSweepTimer?.cancel()
+            stallSweepTimer = nil
+        } else if stallSweepTimer == nil {
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + .seconds(2), repeating: .seconds(2), leeway: .milliseconds(250))
+            timer.setEventHandler { [weak self] in
+                self?.evictStalledStreamClientsOnQueue(now: ProcessInfo.processInfo.systemUptime)
+            }
+            stallSweepTimer = timer
+            timer.resume()
+        }
+        let changed: Bool = lock.withLock {
+            let prev = activeStreamClientCount
+            activeStreamClientCount = count
+            if count == 0 {
+                jpegCachePrimed = false
+                statusCachePrimed = false
+                pendingBroadcastJPEG = nil
+            }
+            return prev != count
+        }
+        if changed {
+            DispatchQueue.main.async { [weak self] in
+                self?.onStreamClientCountChanged?(count)
+            }
+        }
+    }
+
+    private func evictStalledStreamClientsOnQueue(now: TimeInterval) {
+        guard !streamClients.isEmpty else { return }
+        var stalledIDs: [UUID] = []
+        for client in streamClients.values where client.inFlight && client.inFlightSince > 0 && (now - client.inFlightSince) >= 4.5 {
+            stalledIDs.append(client.id)
+        }
+        if !stalledIDs.isEmpty {
+            for id in stalledIDs {
+                streamClients.removeValue(forKey: id)?.connection.cancel()
+            }
+            syncStreamClientCountOnQueue()
+        }
+    }
+
+    private func monitorStreamClientDisconnect(_ connection: NWConnection, clientID: UUID) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 256) { [weak self] _, _, isComplete, error in
+            guard let self else { return }
+            if isComplete || error != nil {
+                if let removed = self.streamClients.removeValue(forKey: clientID) {
+                    removed.connection.cancel()
+                    self.syncStreamClientCountOnQueue()
+                }
+                return
+            }
+            if self.streamClients[clientID] != nil {
+                self.monitorStreamClientDisconnect(connection, clientID: clientID)
+            }
+        }
+    }
+
+    private func startMJPEGStream(on connection: NWConnection, generation: UInt64) {
+        guard serverGeneration == generation && isRunning else {
+            connection.cancel()
+            return
+        }
+        guard streamClients.count < Self.maxStreamClients else {
+            sendResponse(
+                connection,
+                status: "503 Service Unavailable",
+                contentType: "text/plain; charset=utf-8",
+                body: Data("Too many stream clients".utf8)
+            )
+            return
+        }
         let id = UUID()
         let client = StreamClient(id: id, connection: connection)
         streamClients[id] = client
-        lock.withLock { activeStreamClientCount = streamClients.count }
+        syncStreamClientCountOnQueue()
 
         connection.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
             if case .failed = state {
                 self.streamClients.removeValue(forKey: id)
-                self.lock.withLock { self.activeStreamClientCount = self.streamClients.count }
+                self.syncStreamClientCountOnQueue()
             } else if case .cancelled = state {
                 self.streamClients.removeValue(forKey: id)
-                self.lock.withLock { self.activeStreamClientCount = self.streamClients.count }
+                self.syncStreamClientCountOnQueue()
             }
         }
+        monitorStreamClientDisconnect(connection, clientID: id)
 
         let header = """
         HTTP/1.1 200 OK\r
@@ -407,16 +564,26 @@ public final class HTTPPreviewServer {
         \r\n
         """
         client.inFlight = true
+        client.inFlightSince = ProcessInfo.processInfo.systemUptime
         connection.send(content: Data(header.utf8), completion: .contentProcessed { [weak self, weak client] error in
             guard let self, let client else { return }
             if error != nil {
                 self.streamClients.removeValue(forKey: id)
-                self.lock.withLock { self.activeStreamClientCount = self.streamClients.count }
+                self.syncStreamClientCountOnQueue()
                 connection.cancel()
                 return
             }
             client.inFlight = false
-            if let jpeg = self.lock.withLock({ self.latestJPEG }) {
+            let (isPrimed, cached) = self.lock.withLock { (self.jpegCachePrimed, self.latestJPEG) }
+            let firstFrame: Data?
+            if isPrimed, let cached {
+                firstFrame = cached
+            } else if let fresh = self.onRequestSnapshot?() {
+                firstFrame = fresh
+            } else {
+                firstFrame = cached
+            }
+            if let jpeg = firstFrame, self.streamClients[id] != nil {
                 self.sendFrameChunk(jpeg, to: client)
             }
         })
@@ -424,6 +591,8 @@ public final class HTTPPreviewServer {
 
     private func broadcastFrameOnQueue(_ jpeg: Data) {
         guard !streamClients.isEmpty else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        evictStalledStreamClientsOnQueue(now: now)
         for client in streamClients.values where !client.inFlight {
             sendFrameChunk(jpeg, to: client)
         }
@@ -431,6 +600,7 @@ public final class HTTPPreviewServer {
 
     private func sendFrameChunk(_ jpeg: Data, to client: StreamClient) {
         client.inFlight = true
+        client.inFlightSince = ProcessInfo.processInfo.systemUptime
         let partHeader = "--ninebotframe\r\nContent-Type: image/jpeg\r\nContent-Length: \(jpeg.count)\r\n\r\n"
         var chunk = Data(capacity: partHeader.utf8.count + jpeg.count + 2)
         chunk.append(contentsOf: partHeader.utf8)
@@ -442,7 +612,7 @@ public final class HTTPPreviewServer {
             guard let self else { return }
             if error != nil {
                 self.streamClients.removeValue(forKey: clientID)?.connection.cancel()
-                self.lock.withLock { self.activeStreamClientCount = self.streamClients.count }
+                self.syncStreamClientCountOnQueue()
                 return
             }
             client?.inFlight = false
@@ -463,7 +633,7 @@ public final class HTTPPreviewServer {
             .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
-    private static var viewerHTML: String {
+    private static func makeViewerHTML(allowThemeSwitch: Bool) -> String {
         func buttonHTML(_ t: DashboardTheme) -> String {
             let tip = escapeHTML("\(t.tier.displayName) · 作者：\(t.author) · \(t.compatibility.compactScreensSummary)")
             let badge = t.isCommunity ? " [社区]" : ""
@@ -472,7 +642,9 @@ public final class HTTPPreviewServer {
         let officialButtons = DashboardTheme.officialThemes.map(buttonHTML).joined(separator: "\n          ")
         let communityButtons = DashboardTheme.communityThemes.map(buttonHTML).joined(separator: "\n          ")
         let themeButtonsHTML: String
-        if communityButtons.isEmpty {
+        if !allowThemeSwitch {
+            themeButtonsHTML = "<span style=\"color:var(--muted);font-size:12px;\">主题切换仅支持在 App 内操作</span>"
+        } else if communityButtons.isEmpty {
             themeButtonsHTML = officialButtons
         } else {
             themeButtonsHTML = officialButtons + "\n          <span style=\"color:var(--muted);font-size:12px;margin:0 4px;\">| 社区：</span>\n          " + communityButtons
@@ -611,6 +783,12 @@ public final class HTTPPreviewServer {
           border-color: var(--accent);
           color: #031525;
         }
+        button.nitro-on {
+          background: linear-gradient(135deg, #9333ea, #d946ef);
+          border-color: #e879f9;
+          color: #ffffff;
+          box-shadow: 0 0 14px rgba(217, 70, 239, 0.45);
+        }
         .stats {
           width: 100%;
           max-width: 900px;
@@ -682,11 +860,24 @@ public final class HTTPPreviewServer {
         </div>
         <div class="group">
           <button id="btn-demo" onclick="toggleDemo()">模拟骑行：关</button>
+          <button id="btn-nitro" onclick="sendAction('toggle_demo_nitro')">氮气预览：自动</button>
+          <button id="btn-nitro-replay" onclick="sendAction('replay_nitro_burst')" style="border-color:rgba(192,132,252,0.55);color:#f3e8ff;">🎬 演练进氮气（2s爆闪→10s纯氮气）</button>
           <button id="btn-nav" onclick="sendAction('toggle_demo_nav')">模拟导航：关</button>
           <button id="btn-tpms" onclick="sendAction('toggle_demo_tpms')">模拟胎压：开</button>
           <button onclick="sendAction('reset_trip')">里程清零</button>
           <a class="btn" href="/frame.jpg" download="ninebot-dash-848x480.jpg">下载截图</a>
           <a class="btn" href="/logs.txt" download="NinebotDash-logs.txt">导出日志</a>
+        </div>
+        <div class="group">
+          <span style="font-size:12px;color:#94a3b8;align-self:center;margin-right:2px;">氮气配色：</span>
+          <button id="nc-purple" onclick="sendAction('nitro_color_purple')"><span style="color:#b054ff;">●</span> 幻影紫</button>
+          <button id="nc-cyan" onclick="sendAction('nitro_color_cyan')"><span style="color:#22d3ff;">●</span> 液氮蓝</button>
+          <button id="nc-crimson" onclick="sendAction('nitro_color_crimson')"><span style="color:#ff3b5c;">●</span> 赤焰红</button>
+          <button id="nc-gold" onclick="sendAction('nitro_color_gold')"><span style="color:#ffbe24;">●</span> 流金焰</button>
+          <button id="nc-emerald" onclick="sendAction('nitro_color_emerald')"><span style="color:#2ef284;">●</span> 量子绿</button>
+          <button id="nc-pink" onclick="sendAction('nitro_color_pink')"><span style="color:#ff4cbc;">●</span> 霓虹粉</button>
+          <button id="nc-ice" onclick="sendAction('nitro_color_ice')"><span style="color:#d8eeff;">●</span> 极光银</button>
+          <button id="nc-prism" onclick="sendAction('nitro_color_prism')">🌈 幻彩光</button>
         </div>
       </div>
 
@@ -771,6 +962,25 @@ public final class HTTPPreviewServer {
               tpmsBtn.textContent = '模拟胎压：' + (tpmsOn ? '开' : '关');
               tpmsBtn.classList.toggle('active', tpmsOn);
             }
+            const nitroBtn = document.getElementById('btn-nitro');
+            if (nitroBtn) {
+              const ns = d.demoNitroState || 'auto';
+              const nAct = !!d.nitroActive;
+              if (ns === 'force') {
+                nitroBtn.textContent = '氮气预览：常开爆发 ⚡';
+              } else if (ns === 'off') {
+                nitroBtn.textContent = '氮气预览：关';
+              } else {
+                nitroBtn.textContent = nAct ? '氮气预览：自动（爆发中⚡）' : '氮气预览：自动';
+              }
+              nitroBtn.classList.toggle('nitro-on', ns === 'force' || nAct);
+              nitroBtn.classList.toggle('active', ns === 'auto' && !nAct);
+            }
+            const curNc = d.nitroColor || 'purple';
+            ['purple','cyan','crimson','gold','emerald','pink','ice','prism'].forEach(c => {
+              const el = document.getElementById('nc-' + c);
+              if (el) el.classList.toggle('active', curNc === c);
+            });
             document.getElementById('v-speed').textContent = d.speedKmh.toFixed(1) + ' km/h';
             if (typeof d.vehiclePowerWatts === 'number') {
               document.getElementById('v-power').textContent = Math.round(d.vehiclePowerWatts) + ' W';
@@ -786,8 +996,8 @@ public final class HTTPPreviewServer {
             const tpEl = document.getElementById('v-tpms');
             if (tpEl) {
               if (typeof d.frontTireBar === 'number' || typeof d.rearTireBar === 'number') {
-                const f = typeof d.frontTireBar === 'number' ? 'F ' + d.frontTireBar.toFixed(1) + 'bar' : 'F --';
-                const r = typeof d.rearTireBar === 'number' ? 'R ' + d.rearTireBar.toFixed(1) + 'bar' : 'R --';
+                const f = typeof d.frontTireBar === 'number' ? 'F ' + d.frontTireBar.toFixed(1) : 'F --';
+                const r = typeof d.rearTireBar === 'number' ? 'R ' + d.rearTireBar.toFixed(1) : 'R --';
                 tpEl.textContent = f + ' · ' + r;
               } else {
                 tpEl.textContent = '未接入（已拔出）';

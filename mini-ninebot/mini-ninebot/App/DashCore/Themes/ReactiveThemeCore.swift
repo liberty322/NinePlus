@@ -155,6 +155,9 @@ public final class ReactiveThemeState {
     public var lastActiveNav: NavigationHUDState = NavigationHUDState()
     public var lastValidTires: TirePressureReading = TirePressureReading()
 
+    // Dedicated Live2D animation bus for FireflyTheme
+    public var fireflyFX: FireflyFXState = FireflyFXState()
+
     public init() {}
 }
 

@@ -34,6 +34,7 @@ public enum NinebotTelemetryField: String, CaseIterable, Codable, Sendable, Iden
     case tirePressure
     case disStatus
     case mainPower
+    case nos
 
     public var id: String { rawValue }
 
@@ -56,6 +57,7 @@ public enum NinebotTelemetryField: String, CaseIterable, Codable, Sendable, Iden
         case .tirePressure: return "原厂胎压与胎温"
         case .disStatus: return "车辆状态"
         case .mainPower: return "主电源状态"
+        case .nos: return "原厂氮气状态"
         }
     }
 }
@@ -125,6 +127,7 @@ public struct NinebotVehicleProfile: Codable, Sendable, Equatable {
     public var tirePressureReg: NinebotRegisterSpec
     public var disStatusReg: NinebotRegisterSpec
     public var mainPowerReg: NinebotRegisterSpec
+    public var nosReg: NinebotRegisterSpec
 
     public static let defaultTwoWheeler = NinebotVehicleProfile(
         preset: .mainstreamTwoWheeler,
@@ -164,7 +167,8 @@ public struct NinebotVehicleProfile: Codable, Sendable, Equatable {
         tripDurationReg: NinebotRegisterSpec? = nil,
         tirePressureReg: NinebotRegisterSpec? = nil,
         disStatusReg: NinebotRegisterSpec? = nil,
-        mainPowerReg: NinebotRegisterSpec? = nil
+        mainPowerReg: NinebotRegisterSpec? = nil,
+        nosReg: NinebotRegisterSpec? = nil
     ) {
         self.preset = preset
         self.bleBoard = bleBoard
@@ -191,13 +195,15 @@ public struct NinebotVehicleProfile: Codable, Sendable, Equatable {
         // Verified on real Ninebot two-wheeler: DIS 0x01:0xB2 bit 1 (0x0002) = 1 when locked/powered off, 0 when unlocked/on.
         self.disStatusReg = disStatusReg ?? NinebotRegisterSpec(board: disBoard, register: 0xB2, length: 2)
         self.mainPowerReg = mainPowerReg ?? NinebotRegisterSpec(board: vcuBoard, register: 0x03, length: 2)
+        // Factory Ninebot NOS status (`rNos`, `DIS 0x01:0x5E`, 2 bytes: low=nos_value 0..100, high=nos_open 0/1).
+        self.nosReg = nosReg ?? NinebotRegisterSpec(board: disBoard, register: 0x5E, length: 2)
     }
 
     private enum CodingKeys: String, CodingKey {
         case preset, bleBoard, disBoard, vcuBoard, tftBoard
         case speedReg, powerReg, powerDecodingMode, batteryReg, voltageReg, voltageScale, autoProbeVoltageRegister
         case estimatedRangeReg, remainingRangeReg, rangeMode, tripMaxSpeedReg, tripAvgSpeedReg
-        case tripDistanceReg, tripDurationReg, tirePressureReg, disStatusReg, mainPowerReg
+        case tripDistanceReg, tripDurationReg, tirePressureReg, disStatusReg, mainPowerReg, nosReg
     }
 
     public init(from decoder: Decoder) throws {
@@ -229,7 +235,8 @@ public struct NinebotVehicleProfile: Codable, Sendable, Equatable {
             tripDurationReg: try c.decodeIfPresent(NinebotRegisterSpec.self, forKey: .tripDurationReg),
             tirePressureReg: try c.decodeIfPresent(NinebotRegisterSpec.self, forKey: .tirePressureReg),
             disStatusReg: try c.decodeIfPresent(NinebotRegisterSpec.self, forKey: .disStatusReg),
-            mainPowerReg: try c.decodeIfPresent(NinebotRegisterSpec.self, forKey: .mainPowerReg)
+            mainPowerReg: try c.decodeIfPresent(NinebotRegisterSpec.self, forKey: .mainPowerReg),
+            nosReg: try c.decodeIfPresent(NinebotRegisterSpec.self, forKey: .nosReg)
         )
     }
 
@@ -248,6 +255,7 @@ public struct NinebotVehicleProfile: Codable, Sendable, Equatable {
         case .tirePressure: return tirePressureReg
         case .disStatus: return disStatusReg
         case .mainPower: return mainPowerReg
+        case .nos: return nosReg
         }
     }
 
@@ -296,6 +304,7 @@ public struct NinebotVehicleProfile: Codable, Sendable, Equatable {
         if tirePressureReg.board == oldBle { tirePressureReg.board = ble }
         if disStatusReg.board == oldDis { disStatusReg.board = dis }
         if mainPowerReg.board == oldVcu { mainPowerReg.board = vcu }
+        if nosReg.board == oldDis { nosReg.board = dis }
     }
 }
 
@@ -319,6 +328,8 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
     public var tirePressure: TirePressureReading = TirePressureReading()
     public var disStatusRaw: UInt16?
     public var mainPowerRaw: UInt16?
+    public var nosPercent: Int?
+    public var nosOpen: Bool?
     public var lastSpeedUpdatedAt: Date?
     public var lastSpeedUpdatedUptime: TimeInterval?
     public var lastPowerUpdatedUptime: TimeInterval?
@@ -328,6 +339,7 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
     public var lastTripDistanceUpdatedUptime: TimeInterval?
     public var lastTripDurationUpdatedUptime: TimeInterval?
     public var lastTireUpdatedUptime: TimeInterval?
+    public var lastNosUpdatedUptime: TimeInterval?
     public var lastUpdatedAt: Date?
 
     public init() {}
@@ -346,7 +358,7 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
     }
 
     /// Returns a copy where any field whose monotonic timestamp has exceeded its real-vehicle freshness
-    /// window (`power` 3s, `speed` 6s, `battery`/`range`/`Gen2 trip` 15s, `tirePressure` 75s) is cleared to `nil`.
+    /// window (`power` 3s, `speed`/`nos` 6s, `battery`/`range`/`Gen2 trip` 15s, `tirePressure` 75s) is cleared to `nil`.
     public func freshReadings(at nowUptime: TimeInterval) -> VehicleBLETelemetry {
         var out = self
         func expired(_ ts: TimeInterval?, _ maxAge: TimeInterval) -> Bool {
@@ -364,6 +376,10 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
         if expired(lastTripDistanceUpdatedUptime, 15.0) { out.tripDistanceKm = nil }
         if expired(lastTripDurationUpdatedUptime, 15.0) { out.tripDurationSec = nil }
         if expired(lastTireUpdatedUptime, 75.0) { out.tirePressure = TirePressureReading() }
+        if expired(lastNosUpdatedUptime, 6.0) {
+            out.nosPercent = nil
+            out.nosOpen = nil
+        }
         return out
     }
 
@@ -418,6 +434,10 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
             disStatusRaw = nil
         case .mainPower:
             mainPowerRaw = nil
+        case .nos:
+            nosPercent = nil
+            nosOpen = nil
+            lastNosUpdatedUptime = nil
         }
     }
 
@@ -438,6 +458,8 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
         tirePressure = TirePressureReading()
         disStatusRaw = nil
         mainPowerRaw = nil
+        nosPercent = nil
+        nosOpen = nil
         lastSpeedUpdatedAt = nil
         lastSpeedUpdatedUptime = nil
         lastPowerUpdatedUptime = nil
@@ -447,6 +469,7 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
         lastTripDistanceUpdatedUptime = nil
         lastTripDurationUpdatedUptime = nil
         lastTireUpdatedUptime = nil
+        lastNosUpdatedUptime = nil
     }
 
     public mutating func clearPowerReadings() {
@@ -545,6 +568,12 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
             disStatusRaw = u16
         case .mainPower:
             mainPowerRaw = u16
+        case .nos:
+            // Factory `rNos` (`DIS 0x01:0x5E`, 2B): low byte = nos_value (0..100%), high byte = nos_open (0/1).
+            guard u16 != 0xFFFF, b0 <= 100, b1 <= 1 else { return false }
+            nosPercent = Int(b0)
+            nosOpen = (b1 != 0)
+            lastNosUpdatedUptime = uptime
         }
         lastUpdatedAt = now
         return true

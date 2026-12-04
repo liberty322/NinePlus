@@ -714,7 +714,7 @@ public final class ZeehoPXCConnection: @unchecked Sendable {
                     height: Int(ZeehoPXCProtocol.uint16LE(request.payload, 2))
                 )
                 guard let negotiated = ZeehoFrameSize.negotiateSixTwoInch(reported: reported) else {
-                    throw ZeehoPXCError.protocolFailure("极核 6.2 寸不支持仪表上报尺寸：\(reported)")
+                    throw ZeehoPXCError.protocolFailure("极核仪表不支持上报尺寸：\(reported)")
                 }
                 let deadline = Date().addingTimeInterval(5.0)
                 condition.lock()
@@ -889,6 +889,9 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
     private let frameScaler = NinebotFrameScaler()
 
     private var generation: UInt64 = 0
+    private var activeFrameOwnerGeneration: UInt64 = 0
+    private var frameSessionSequence: UInt64 = 0
+    private var activeFrameSessionGeneration: UInt64 = 0
     private var active = false
     private var activeModel: NinebotDashboardModel = .zeehoSixTwoInch
     private var targetFps: Int = 25
@@ -896,11 +899,14 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
     private var encoderNeedsRebuild = false
     private var latestFrame: CVPixelBuffer?
     private var latestFrameSerial: UInt64 = 0
+    private var latestFrameGeneration: UInt64 = 0
     private var activeConnection: ZeehoPXCConnection?
     private var currentStats = NinebotStreamStats()
+    private var _acceptsVideoFrames = false
 
     public var onStats: ((NinebotStreamStats) -> Void)?
     public var onLog: ((String) -> Void)?
+    public var onVideoDemandChanged: ((Bool) -> Void)?
 
     public init() {}
 
@@ -910,6 +916,10 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
 
     public var stats: NinebotStreamStats {
         stateLock.withLock { currentStats }
+    }
+
+    public var acceptsVideoFrames: Bool {
+        stateLock.withLock { _acceptsVideoFrames }
     }
 
     public func start(
@@ -925,6 +935,7 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
 
         let prevConn: ZeehoPXCConnection?
         let myGen: UInt64
+        let demandChanged: Bool
         stateLock.lock()
         generation &+= 1
         myGen = generation
@@ -935,11 +946,13 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
         encoderNeedsRebuild = false
         prevConn = activeConnection
         activeConnection = nil
+        demandChanged = _acceptsVideoFrames != false
+        _acceptsVideoFrames = false
         let initialBitrate = bitrate ?? model.recommendedBitrate(forFps: clampedFps)
         currentStats = NinebotStreamStats(
             isRunning: true,
             isConnected: false,
-            statusText: "正在连接极核 6.2 寸仪表…",
+            statusText: "正在连接\(model.shortActionTitle)…",
             dashboardModel: model,
             activeBitrateKbps: initialBitrate / 1000,
             targetIP: cleanedIP.isEmpty ? "自动查找" : cleanedIP,
@@ -948,7 +961,19 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
         stateLock.unlock()
 
         prevConn?.close()
+        frameCondition.lock()
+        if myGen > activeFrameOwnerGeneration {
+            activeFrameOwnerGeneration = myGen
+            activeFrameSessionGeneration = 0
+            latestFrame = nil
+            latestFrameGeneration = 0
+        }
+        frameCondition.broadcast()
+        frameCondition.unlock()
         wakeWaiters()
+        if demandChanged {
+            notifyVideoDemand(false)
+        }
         publishStats()
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -982,11 +1007,13 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
 
     public func submitFrame(_ pixelBuffer: CVPixelBuffer) {
         frameCondition.lock()
-        guard stateLock.withLock({ active }) else {
+        let sessionGen = activeFrameSessionGeneration
+        guard sessionGen != 0 else {
             frameCondition.unlock()
             return
         }
         latestFrame = pixelBuffer
+        latestFrameGeneration = sessionGen
         latestFrameSerial &+= 1
         frameCondition.signal()
         frameCondition.unlock()
@@ -1000,10 +1027,15 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
 
     public func stop() {
         let conn: ZeehoPXCConnection?
+        let demandChanged: Bool
+        let stopGen: UInt64
         stateLock.lock()
         generation &+= 1
+        stopGen = generation
         let wasActive = active
         active = false
+        demandChanged = _acceptsVideoFrames != false
+        _acceptsVideoFrames = false
         conn = activeConnection
         activeConnection = nil
         currentStats.isRunning = false
@@ -1019,12 +1051,20 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
         stateLock.unlock()
 
         frameCondition.lock()
-        latestFrame = nil
+        if stopGen > activeFrameOwnerGeneration {
+            activeFrameOwnerGeneration = stopGen
+            activeFrameSessionGeneration = 0
+            latestFrame = nil
+            latestFrameGeneration = 0
+        }
         frameCondition.broadcast()
         frameCondition.unlock()
 
         conn?.close()
         wakeWaiters()
+        if demandChanged {
+            notifyVideoDemand(false)
+        }
         if wasActive {
             publishStats()
         }
@@ -1061,7 +1101,7 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
         model: NinebotDashboardModel,
         ports: ZeehoPXCPorts
     ) {
-        let phone = ZeehoPhoneInfo.current()
+        let phone = ZeehoPhoneInfo.current(width: model.width, height: model.height)
         var attempt = 0
 
         while isCurrent(gen) {
@@ -1087,7 +1127,7 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
             updateStatus(
                 generation: gen,
                 isConnected: false,
-                statusText: attempt == 1 ? "正在连接极核 6.2 寸仪表…" : "正在重新连接极核仪表（第 \(attempt) 次）…",
+                statusText: attempt == 1 ? "正在连接\(model.shortActionTitle)…" : "正在重新连接极核仪表（第 \(attempt) 次）…",
                 localIP: localIP,
                 portConflict: false,
                 portConflictMsg: nil
@@ -1175,6 +1215,18 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
         var lastKeyframeTime = -Double.infinity
         var nextFrameDeadline = sessionStart
         var sentFirstFrame = false
+        var hasPendingPullRequest = false
+        var pendingPullWait: TimeInterval = 0
+        let sessionGen: UInt64 = frameCondition.withLock {
+            // Never clear or clobber a newer start()'s frame ingress if this worker is already superseded.
+            guard activeFrameOwnerGeneration == gen else { return 0 }
+            frameSessionSequence &+= 1
+            activeFrameSessionGeneration = 0
+            latestFrame = nil
+            latestFrameGeneration = 0
+            return frameSessionSequence
+        }
+        guard sessionGen != 0, isCurrent(gen) else { return }
 
         stateLock.withLock {
             guard active && generation == gen else { return }
@@ -1183,34 +1235,75 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
             currentStats.localIP = localIP
             currentStats.portConflictDetected = false
             currentStats.portConflictMessage = nil
-            currentStats.statusText = "极核已连接 (\(size)) · 等待首帧…"
+            currentStats.statusText = "极核已连接 (\(size)) · 等待仪表拉帧…"
         }
         publishStats()
+        defer {
+            // Atomically close frame ingress and clear buffered frame under frameCondition BEFORE
+            // clearing _acceptsVideoFrames so no late submitFrame can leak across TCP reconnects.
+            frameCondition.lock()
+            if activeFrameSessionGeneration == sessionGen {
+                activeFrameSessionGeneration = 0
+            }
+            if latestFrameGeneration == sessionGen {
+                latestFrame = nil
+                latestFrameGeneration = 0
+            }
+            frameCondition.broadcast()
+            frameCondition.unlock()
+            let demandCleared: Bool = stateLock.withLock {
+                guard generation == gen, _acceptsVideoFrames else { return false }
+                _acceptsVideoFrames = false
+                return true
+            }
+            if demandCleared {
+                notifyVideoDemand(false)
+            }
+        }
 
         while isCurrent(gen) {
             try connection.checkHealth()
 
-            // Wait for at least one rendered pixel buffer (latest-frame-wins).
-            guard let pixelBuffer = waitForLatestFrame(generation: gen) else {
+            // Fixed-phase pacing to configured target FPS (12/15/20/25/30/60 FPS) after first pull.
+            if sentFirstFrame && !hasPendingPullRequest {
+                let nowBeforePull = ProcessInfo.processInfo.systemUptime
+                let remaining = nextFrameDeadline - nowBeforePull
+                if remaining > 0.0005 {
+                    let sleepTime = remaining > 0.003 ? min(remaining - 0.001, 0.025) : remaining
+                    Thread.sleep(forTimeInterval: sleepTime)
+                    continue
+                }
+            }
+
+            // Wait for the instrument's 0x0072 frame pull request BEFORE activating upstream rendering,
+            // so a dashboard that handshook without entering the projection screen incurs 0 render cost.
+            // Preserve a received pull request across waitForLatestFrame timeouts so a slow wake-up
+            // never drops the dashboard's pending 0x0072 request.
+            if !hasPendingPullRequest {
+                pendingPullWait = try connection.waitForH264Request(timeout: 5.0)
+                guard isCurrent(gen) else { break }
+                hasPendingPullRequest = true
+                frameCondition.withLock {
+                    if activeFrameOwnerGeneration == gen && isCurrent(gen) {
+                        activeFrameSessionGeneration = sessionGen
+                    }
+                }
+                let demandActivated: Bool = stateLock.withLock {
+                    guard active && generation == gen, !_acceptsVideoFrames else { return false }
+                    _acceptsVideoFrames = true
+                    return true
+                }
+                if demandActivated {
+                    notifyVideoDemand(true)
+                }
+            }
+            let pullWait = pendingPullWait
+
+            // Grab or wait for a fresh same-session rendered pixel buffer (latest-frame-wins).
+            guard let freshestBuffer = waitForLatestFrame(generation: gen, sessionGen: sessionGen, connection: connection) else {
                 continue
             }
             guard isCurrent(gen) else { break }
-
-            // Fixed-phase pacing to configured target FPS (12/15/20/25/30/60 FPS) without cumulative sleep/encode drift.
-            let nowBeforePull = ProcessInfo.processInfo.systemUptime
-            let remaining = nextFrameDeadline - nowBeforePull
-            if remaining > 0.0005 {
-                let sleepTime = remaining > 0.003 ? min(remaining - 0.001, 0.025) : remaining
-                Thread.sleep(forTimeInterval: sleepTime)
-                continue
-            }
-
-            // Wait for the instrument's 0x0072 frame pull request on TCP video channel.
-            let pullWait = try connection.waitForH264Request(timeout: 5.0)
-            guard isCurrent(gen) else { break }
-
-            // Grab the absolute newest rendered frame right after pull arrives to minimize end-to-end latency.
-            let freshestBuffer = currentLatestFrame() ?? pixelBuffer
             let now = ProcessInfo.processInfo.systemUptime
             let (curFps, curOverride, needsRebuild) = stateLock.withLock { () -> (Int, Int?, Bool) in
                 defer { encoderNeedsRebuild = false }
@@ -1314,6 +1407,7 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
             windowFrames += 1
             windowBytes += frameBytes
             windowRttSumMs += (pullWait + writeTime) * 1000.0
+            hasPendingPullRequest = false
             let elapsed = now - statsWindowStart
             let shouldRefresh = elapsed >= 1.0 || windowFrames == 1
             var summaryLine: String?
@@ -1355,21 +1449,21 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
         }
     }
 
-    private func waitForLatestFrame(generation gen: UInt64) -> CVPixelBuffer? {
-        frameCondition.lock()
-        defer { frameCondition.unlock() }
-        if let existing = latestFrame {
-            return existing
+    private func waitForLatestFrame(generation gen: UInt64, sessionGen: UInt64, connection: ZeehoPXCConnection) -> CVPixelBuffer? {
+        let deadline = Date().addingTimeInterval(2.0)
+        while isCurrent(gen) && Date() < deadline {
+            frameCondition.lock()
+            if latestFrameGeneration == sessionGen, let existing = latestFrame {
+                frameCondition.unlock()
+                return existing
+            }
+            _ = frameCondition.wait(until: min(deadline, Date().addingTimeInterval(0.2)))
+            let found = (latestFrameGeneration == sessionGen) ? latestFrame : nil
+            frameCondition.unlock()
+            if let found { return found }
+            if (try? connection.checkHealth()) == nil { return nil }
         }
-        _ = frameCondition.wait(until: Date().addingTimeInterval(0.2))
-        guard isCurrent(gen) else { return nil }
-        return latestFrame
-    }
-
-    private func currentLatestFrame() -> CVPixelBuffer? {
-        frameCondition.lock()
-        defer { frameCondition.unlock() }
-        return latestFrame
+        return nil
     }
 
     private func updateStatus(
@@ -1380,8 +1474,13 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
         portConflict: Bool,
         portConflictMsg: String?
     ) {
-        let changed: Bool = stateLock.withLock {
-            guard active && generation == gen else { return false }
+        let (changed, demandUpdate): (Bool, Bool?) = stateLock.withLock {
+            guard active && generation == gen else { return (false, nil) }
+            var demandCleared: Bool?
+            if !isConnected && _acceptsVideoFrames {
+                _acceptsVideoFrames = false
+                demandCleared = false
+            }
             currentStats.isConnected = isConnected
             currentStats.statusText = statusText
             currentStats.localIP = localIP
@@ -1392,9 +1491,18 @@ public final class ZeehoPXCStreamer: @unchecked Sendable {
                 currentStats.currentKbps = 0
                 currentStats.currentRttMs = 0
             }
-            return true
+            return (true, demandCleared)
+        }
+        if let nextDemand = demandUpdate {
+            notifyVideoDemand(nextDemand)
         }
         if changed { publishStats() }
+    }
+
+    private func notifyVideoDemand(_ accepts: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            self?.onVideoDemandChanged?(accepts)
+        }
     }
 
     private func publishStats() {

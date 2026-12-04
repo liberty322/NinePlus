@@ -44,9 +44,10 @@ public enum FarDriverBLEConstants {
         "YUANQU", "FARDRIVER", "FD-", "ND72", "ND84", "ND96", "CONTROLDM", "HMSOFT", "BT05"
     ]
 
-    /// Known non-FarDriver devices that also advertise the generic FFE0 serial service (BMS, APT, LEDs, other scooters).
+    /// Known non-FarDriver devices that also advertise the generic FFE0 serial service (BMS, APT, LingBo, LEDs, other scooters).
     public static let excludedNameKeywords: [String] = [
-        "ANT@", "ANT-", "ANT_", "ANTBLE", "APT", "JK-", "JK_", "JBD", "DALY",
+        "ANT@", "ANT-", "ANT_", "ANTBLE", "APT", "ANPEI", "LINGBO", "LBMC",
+        "JK-", "JK_", "JBD", "DALY",
         "HBB", "LEDDMX", "LEDLIKE", "NINEBOT", "SEGWAY", "AIMA", "YADEA", "YD_", "TCL_"
     ]
 }
@@ -209,7 +210,8 @@ public final class FarDriverControllerDriver: ExternalControllerDriver {
         if device.advertisesNUS || device.looksLikeNinebotSN {
             return false
         }
-        let upperName = device.name.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let rawName = device.nameSource == .placeholder ? "" : device.name
+        let upperName = rawName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if !upperName.isEmpty {
             if FarDriverBLEConstants.excludedNameKeywords.contains(where: { upperName.contains($0) }) {
                 return false

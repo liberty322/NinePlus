@@ -445,7 +445,7 @@ private func drawCompactWheelTireInline(
     let pStr = pressureBar != nil ? fmt1(pressureBar ?? 0.0) : "--"
     let tStr = tempC != nil ? "\(roundInt(tempC ?? 0.0))°C" : "--°C"
     let cy = rect.midY
-    let dotR = mPx(m, 2.7)
+    let dotR = mPx(m, 3.0)
     let x0 = rect.x
 
     canvas.fillCircle(
@@ -455,107 +455,63 @@ private func drawCompactWheelTireInline(
         color: withAlpha(dotCol, (alertLv > 0 ? 1.0 : 0.88) * alpha)
     )
     let tagX = x0 + dotR * 2.0 + mWx(m, 4.5)
+    let isTight = !spreadFullRow && rect.width < mSp(m, 17.5) * 4.95
+    let tagSp = isTight ? mSp(m, 12.2) : mSp(m, 13.5)
+    let pSp = isTight ? mSp(m, 16.0) : mSp(m, 17.5)
+    let tSp = isTight ? mSp(m, 12.0) : mSp(m, 13.5)
+
     canvas.drawText(
         text: wheelTag,
         x: tagX,
         y: cy,
-        size: mSp(m, 11.5),
+        size: tagSp,
         weight: DashFontWeight.heavy,
         color: withAlpha(alertLv > 0 ? dotCol : pal.textMuted, alpha),
         align: DashTextAlign.left,
         monoDigits: true
     )
 
+    let pX = tagX + tagSp * 0.96
+    canvas.drawText(
+        text: pStr,
+        x: pX,
+        y: cy,
+        size: pSp,
+        weight: DashFontWeight.heavy,
+        color: withAlpha(numCol, alpha),
+        align: DashTextAlign.left,
+        monoDigits: true
+    )
+
     if spreadFullRow {
-        let pRight = tagX + mWx(m, 44.0)
-        canvas.drawText(
-            text: pStr,
-            x: pRight,
-            y: cy,
-            size: mSp(m, 14.5),
-            weight: DashFontWeight.heavy,
-            color: withAlpha(numCol, alpha),
-            align: DashTextAlign.right,
-            monoDigits: true
-        )
-        canvas.drawText(
-            text: "bar",
-            x: pRight + mWx(m, 3.5),
-            y: cy + mHy(m, 1.0),
-            size: mSp(m, 10.5),
-            weight: DashFontWeight.bold,
-            color: withAlpha(pal.textMuted, 0.90 * alpha),
-            align: DashTextAlign.left
-        )
         canvas.drawText(
             text: tStr,
             x: rect.maxX,
             y: cy,
-            size: mSp(m, 11.5),
+            size: tSp,
             weight: DashFontWeight.bold,
             color: withAlpha(alertLv > 0 && (tempC ?? 25.0) >= 52.0 ? dotCol : pal.textSecondary, 0.92 * alpha),
             align: DashTextAlign.right,
-            monoDigits: true
-        )
-    } else if rect.width >= mWx(m, 98.0) {
-        let pRight = tagX + mWx(m, 35.0)
-        canvas.drawText(
-            text: pStr,
-            x: pRight,
-            y: cy,
-            size: mSp(m, 14.5),
-            weight: DashFontWeight.heavy,
-            color: withAlpha(numCol, alpha),
-            align: DashTextAlign.right,
-            monoDigits: true
-        )
-        canvas.drawText(
-            text: "bar",
-            x: pRight + mWx(m, 3.0),
-            y: cy + mHy(m, 1.0),
-            size: mSp(m, 10.5),
-            weight: DashFontWeight.bold,
-            color: withAlpha(pal.textMuted, 0.88 * alpha),
-            align: DashTextAlign.left
-        )
-        canvas.drawText(
-            text: tStr,
-            x: pRight + mWx(m, 23.5),
-            y: cy + mHy(m, 0.5),
-            size: mSp(m, 11.5),
-            weight: DashFontWeight.bold,
-            color: withAlpha(alertLv > 0 && (tempC ?? 25.0) >= 52.0 ? dotCol : pal.textSecondary, 0.92 * alpha),
-            align: DashTextAlign.left,
             monoDigits: true
         )
     } else {
-        let pRight = tagX + mWx(m, 32.0)
-        canvas.drawText(
-            text: pStr,
-            x: pRight,
-            y: cy,
-            size: mSp(m, 13.5),
-            weight: DashFontWeight.heavy,
-            color: withAlpha(numCol, alpha),
-            align: DashTextAlign.right,
-            monoDigits: true
-        )
+        let tX = pX + pSp * 2.02
         canvas.drawText(
             text: tStr,
-            x: pRight + mWx(m, 4.0),
+            x: tX,
             y: cy + mHy(m, 0.5),
-            size: mSp(m, 10.8),
+            size: tSp,
             weight: DashFontWeight.bold,
-            color: withAlpha(pal.textSecondary, 0.90 * alpha),
+            color: withAlpha(alertLv > 0 && (tempC ?? 25.0) >= 52.0 ? dotCol : pal.textSecondary, 0.92 * alpha),
             align: DashTextAlign.left,
             monoDigits: true
         )
     }
 }
 
-/// Pluggable high-priority but compact, frameless Front & Rear Tire Pressure (`bar`) + Temperature (`°C`) widget (Spec v3.2).
-/// - Strictly frameless (never draws web-style outer card borders or wheel-tag boxes; `showFrame` is ignored per Spec v3.2).
-/// - Keeps typography intentionally subordinate (`~14.5pt` value, `~11pt` unit/temp) so speed & power stay dominant.
+/// Pluggable high-priority frameless Front & Rear Tire Pressure + Temperature (`°C`) widget (Spec v3.3).
+/// - Strictly frameless and omits the redundant `bar` unit string (`● F 2.4 25°C  ● R 2.6 30°C`).
+/// - Uses clearly legible yet subordinate typography (`~17.5pt` value, `~13.5pt` wheel/temp) so speed & power stay dominant.
 /// - Automatically hides with 0 pixels when the vehicle does not report TPMS (`ctx.fx.tireMix <= 0.02`).
 public func drawTirePressureWidget(
     canvas: DashCanvas,
@@ -565,17 +521,19 @@ public func drawTirePressureWidget(
     showFrame: Bool
 ) {
     let alpha = dClamp(ctx.fx.tireMix, 0.0, 1.0)
-    guard alpha > 0.02 && rect.width > 56.0 && rect.height > 14.0 else { return }
+    guard alpha > 0.02 && rect.width > 42.0 && rect.height > 10.0 else { return }
     let m = ctx.metrics
     let tp = ctx.effectiveTires
 
     canvas.save()
     canvas.clipRect(rect: rect)
 
-    let canFitSingleRow = rect.width >= mWx(m, 204.0) || rect.height < mHy(m, 34.0)
+    let minWheelW = mPx(m, 6.0) + mWx(m, 4.5) + mSp(m, 12.2) * 0.96 + mSp(m, 16.0) * 2.02 + mSp(m, 12.0) * 2.55
+    let twoWheelMinW = minWheelW * 2.0 + mWx(m, 8.0)
+    let canFitSingleRow = rect.width >= twoWheelMinW || rect.height < mSp(m, 16.0) * 1.85
     if canFitSingleRow {
-        let gap = mWx(m, 10.0)
-        let halfW = dMax(28.0, (rect.width - gap) * 0.5)
+        let gap = rect.width >= twoWheelMinW + mWx(m, 12.0) ? mWx(m, 10.0) : mWx(m, 6.0)
+        let halfW = dMax(24.0, (rect.width - gap) * 0.5)
         let frontRect = DashRect(x: rect.x, y: rect.y, width: halfW, height: rect.height)
         let rearRect = DashRect(x: rect.x + halfW + gap, y: rect.y, width: halfW, height: rect.height)
         drawCompactWheelTireInline(
@@ -601,7 +559,7 @@ public func drawTirePressureWidget(
             spreadFullRow: false
         )
     } else {
-        let rowH = dMin(mHy(m, 18.0), rect.height * 0.48)
+        let rowH = dMin(mHy(m, 20.5), rect.height * 0.48)
         let rowGap = dClamp(rect.height * 0.08, mHy(m, 2.0), mHy(m, 6.0))
         let r1Y = rect.midY - rowH - rowGap * 0.5
         let r2Y = rect.midY + rowGap * 0.5

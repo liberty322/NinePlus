@@ -26,6 +26,8 @@ public enum NinebotV2CryptoError: LocalizedError, Equatable, Sendable {
     case frameTooShort(Int)
     case payloadTooLarge(Int)
     case forbiddenTargetBoard(UInt8)
+    case forbiddenPairingBoard(UInt8)
+    case invalidPairingState
     case notAuthenticated
 
     public var errorDescription: String? {
@@ -48,6 +50,9 @@ public enum NinebotV2CryptoError: LocalizedError, Equatable, Sendable {
         case .payloadTooLarge(let n): return "帧负载超长（\(n) 字节）"
         case .forbiddenTargetBoard(let board):
             return String(format: "安全拦截：禁止向非 TFT 板地址 0x%02X 发送投屏指令（仅允许 TFT 屏幕板）", board)
+        case .forbiddenPairingBoard(let board):
+            return String(format: "安全拦截：禁止向非蓝牙板地址 0x%02X 发送配对指令", board)
+        case .invalidPairingState: return "当前蓝牙会话未处于配对阶段，禁止发送配对写密帧"
         case .notAuthenticated: return "蓝牙会话尚未通过认证"
         }
     }
@@ -133,6 +138,8 @@ public final class NinebotV2SessionCipher {
     public private(set) var aesKey: Data
     private var aesKeyBytes: [UInt8]
     private var authPrefix8: [UInt8] = [UInt8](repeating: 0, count: 8)
+    private var isAuthSessionActive: Bool = false
+    private var isPairingSessionActive: Bool = false
     public private(set) var txCounter: UInt32 = 0
     public private(set) var rxCounter: UInt32 = 0
 
@@ -187,6 +194,8 @@ public final class NinebotV2SessionCipher {
     public func reset() {
         txCounter = 0
         rxCounter = 0
+        isAuthSessionActive = false
+        isPairingSessionActive = false
         authPrefix8 = [UInt8](repeating: 0, count: 8)
         setDerivedKey(first: nil, second: nil)
     }
@@ -195,6 +204,40 @@ public final class NinebotV2SessionCipher {
     public func configurePreComm(bleName: String) {
         reset()
         setDerivedKey(first: Self.bleNameKeyMaterial(bleName), second: nil)
+    }
+
+    /// Transitions from `0x5B PRE_COMM` into explicit owner-confirmed pairing mode (`0x5C SET_PWD`),
+    /// deriving the session key from `(bleNameSuffix16, authParam)` with rolling serials starting at `2`.
+    /// Read-only sessions (`NinebotV2ReadOnlySession`) never call this method.
+    public func activatePairingSession(bleName: String, authParam: Data) throws {
+        guard authParam.count == 16 else {
+            throw NinebotV2CryptoError.invalidAuthParamLength(authParam.count)
+        }
+        authPrefix8 = Array(authParam.prefix(8))
+        txCounter = 1
+        rxCounter = 1
+        isAuthSessionActive = false
+        isPairingSessionActive = true
+        setDerivedKey(first: Self.bleNameKeyMaterial(bleName), second: authParam)
+    }
+
+    /// Transitions an active pairing session directly into `0x5D AUTH` after receiving vehicle confirmation
+    /// (`0x5C index == 1`), switching the AES key to `deriveKey(newKey, authParam)` while preserving the
+    /// active rolling `txCounter`/`rxCounter` sequence.
+    public func transitionPairingToAuthSession(bleKey: Data, authParam: Data) throws {
+        guard isPairingSessionActive else {
+            throw NinebotV2CryptoError.invalidPairingState
+        }
+        guard bleKey.count == 32 else {
+            throw NinebotV2CryptoError.invalidKeyLength(bleKey.count)
+        }
+        guard authParam.count == 16 else {
+            throw NinebotV2CryptoError.invalidAuthParamLength(authParam.count)
+        }
+        authPrefix8 = Array(authParam.prefix(8))
+        isPairingSessionActive = false
+        isAuthSessionActive = true
+        setDerivedKey(first: bleKey, second: authParam)
     }
 
     /// Transitions from `0x5B PRE_COMM` into `serial >= 2` authenticated V2 session mode (`0x5D AUTH` and reads).
@@ -209,6 +252,8 @@ public final class NinebotV2SessionCipher {
         authPrefix8 = Array(authParam.prefix(8))
         txCounter = 1
         rxCounter = 1
+        isPairingSessionActive = false
+        isAuthSessionActive = true
         setDerivedKey(first: bleKey, second: authParam)
     }
 
@@ -232,6 +277,29 @@ public final class NinebotV2SessionCipher {
     /// Builds a `serial == 0` `0x5B PRE_COMM` challenge frame (`3E -> bleBoard, cmd=0x5B, idx=0x00, len=0`).
     public func encryptPreComm(bleBoard: UInt8 = 0x04) throws -> (wire: Data, counter: UInt32) {
         let plain = Data([0x5A, 0xA5, 0x00, 0x3E, bleBoard, 0x5B, 0x00])
+        return try encryptFrameInternal(plain)
+    }
+
+    /// Builds an encrypted `0x5C SET_PWD` frame (`3E -> bleBoard, cmd=0x5C, idx=0x00, payload=32B random key`).
+    /// Strictly gated to explicit owner-confirmed pairing sessions (`isPairingSessionActive && !isAuthSessionActive`)
+    /// targeting only a BLE board (never DIS/VCU/TFT/App boards).
+    public func encryptSetPassword(bleBoard: UInt8 = 0x04, newKey: Data) throws -> (wire: Data, counter: UInt32) {
+        guard isPairingSessionActive && !isAuthSessionActive else {
+            throw NinebotV2CryptoError.invalidPairingState
+        }
+        guard bleBoard != 0x01,
+              bleBoard != 0x09,
+              bleBoard != 0x16,
+              bleBoard != 0x23,
+              bleBoard != 0x3E else {
+            throw NinebotV2CryptoError.forbiddenPairingBoard(bleBoard)
+        }
+        guard newKey.count == 32 else {
+            throw NinebotV2CryptoError.invalidKeyLength(newKey.count)
+        }
+        var plain = Data(capacity: 7 + newKey.count)
+        plain.append(contentsOf: [0x5A, 0xA5, UInt8(newKey.count), 0x3E, bleBoard, 0x5C, 0x00])
+        plain.append(newKey)
         return try encryptFrameInternal(plain)
     }
 
@@ -268,6 +336,27 @@ public final class NinebotV2SessionCipher {
         let payload = command.payloadBytes
         var plain = Data(capacity: 7 + payload.count)
         plain.append(contentsOf: [0x5A, 0xA5, UInt8(payload.count), 0x3E, tftBoard, 0x71, command.indexByte])
+        plain.append(contentsOf: payload)
+        return try encryptFrameInternal(plain)
+    }
+
+    /// Strictly whitelisted 5-inch TFT projection overlay font appearance command (`cmd = 0x06 writeNR, idx = 0xF7`).
+    /// Closed enum `NinebotTFTNaviThemeAppearance` restricts payload to `[01 00 01 00]` (night/white) or `[01 00 00 00]` (day/black).
+    /// Enforces a strict single-board whitelist (`tftBoard == 0x23` ONLY) and requires an active encrypted session (`serial >= 2`)
+    /// before consuming a rolling counter or constructing any ciphertext.
+    public func encryptTFTNaviThemeCommand(
+        tftBoard: UInt8 = 0x23,
+        appearance: NinebotTFTNaviThemeAppearance
+    ) throws -> (wire: Data, counter: UInt32) {
+        guard tftBoard == 0x23 else {
+            throw NinebotV2CryptoError.forbiddenTargetBoard(tftBoard)
+        }
+        guard isAuthSessionActive && txCounter >= 1 else {
+            throw NinebotV2CryptoError.notAuthenticated
+        }
+        let payload = appearance.payloadBytes
+        var plain = Data(capacity: 7 + payload.count)
+        plain.append(contentsOf: [0x5A, 0xA5, UInt8(payload.count), 0x3E, 0x23, 0x06, 0xF7])
         plain.append(contentsOf: payload)
         return try encryptFrameInternal(plain)
     }
@@ -422,6 +511,17 @@ public final class NinebotV2SessionCipher {
         plain.append(contentsOf: [0x5A, 0xA5, UInt8(payload.count), sourceBoard, 0x3E, 0x5B, pairedIndex])
         plain.append(payload)
         return try encryptFrameInternal(plain, forcedCounter: 0).wire
+    }
+
+    /// Synthesizes a vehicle-to-app `0x5C SET_PWD` response (`dst = 0x3E, cmd = 0x5C, idx = statusIndex`) for offline tests.
+    /// `statusIndex == 0` indicates vehicle ready / awaiting P button; `statusIndex == 1` indicates P button confirmed.
+    public func encryptMockVehicleSetPasswordResponse(
+        sourceBoard: UInt8 = 0x04,
+        statusIndex: UInt8,
+        counter: UInt32
+    ) throws -> Data {
+        let plain = Data([0x5A, 0xA5, 0x00, sourceBoard, 0x3E, 0x5C, statusIndex])
+        return try encryptFrameInternal(plain, forcedCounter: counter).wire
     }
 
     /// Synthesizes a vehicle-to-app `0x5D AUTH` response (`dst = 0x3E, cmd = 0x5D, idx = authIndex`) for offline tests.

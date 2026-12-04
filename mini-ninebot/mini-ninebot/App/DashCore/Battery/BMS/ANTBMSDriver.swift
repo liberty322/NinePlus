@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Fancy (zyfzsi) <https://github.com/zyfzsi/NinebotDash>
 // SPDX-License-Identifier: GPL-3.0-only
 // Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
+// Modified 2026-12-04 by chang797 for upstream review.
 
 import Foundation
 
@@ -8,7 +9,7 @@ import Foundation
 /// Reference: `patman15/aiobmsble` (`ant_bms.py` & `ant_leg_bms.py`, Apache-2.0) and
 /// `syssi/esphome-ant-bms` (Apache-2.0).
 ///
-/// Automatically handles both protocol generations on `FFE0` / `FFE1`:
+/// Automatically handles both protocol generations on compatible ANT GATT channels:
 /// 1. New ANT (`7E A1`, ANT-BLE24* / ANT-BLE3*): command `7E A1 01 00 00 BE <CRC16-Modbus LE> AA 55`
 /// 2. Legacy ANT (`DB DB`, ANT-BLE0* / 1* / 22*): command `DB DB 00 00 00 00` -> 140B `AA 55 AA FF ...`
 public final class ANTBMSDriver: BMSDriver {
@@ -16,6 +17,15 @@ public final class ANTBMSDriver: BMSDriver {
         case modern7EA1
         case legacyAA55
     }
+
+    static let additionalChannels: [BMSBLEChannel] = [
+        .init(service: "FFE2", write: "FFE3", notify: "FFE3"),
+        .init(service: "FFE4", write: "FFE5", notify: "FFE5"),
+        .init(service: "FFE0", write: "FFE2", notify: "FFE3"),
+        .init(service: "FFE0", write: "FFE3", notify: "FFE2"),
+        .init(service: "FFE0", write: "FFE4", notify: "FFE5"),
+        .init(service: "FFE0", write: "FFE5", notify: "FFE4")
+    ]
 
     public static let bleProfileStatic = BMSBLEProfile(
         preferredServiceUUIDs: ["FFE0"],
@@ -25,7 +35,8 @@ public final class ANTBMSDriver: BMSDriver {
         nameHintPrefixes: ["ANT-BLE", "ANT_BLE", "ANTBMS"],
         manufacturerIDs: [],
         skipMtuRequest: true,
-        allowAnyNotifyCharacteristicFallback: true
+        allowAnyNotifyCharacteristicFallback: true,
+        additionalChannels: additionalChannels
     )
 
     /// Strictly read-only New ANT status query (`cmd=0x01, adr=0x0000, len=0xBE`).
@@ -81,11 +92,13 @@ public final class ANTBMSDriver: BMSDriver {
     public func matchConfidence(for device: BLEDiscoveredDevice) -> Int {
         var score = 0
         let upper = device.name.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let hasFFE0 = device.advertisedServiceUUIDs.contains { BMSChecksum.uuidMatches($0, expected: "FFE0") }
+        let hasANTService = device.advertisedServiceUUIDs.contains { uuid in
+            Self.bleProfileStatic.allCandidateServiceUUIDs.contains { BMSChecksum.uuidMatches(uuid, expected: $0) }
+        }
         if upper.hasPrefix("ANT-BLE") || upper.hasPrefix("ANT_BLE") || upper.hasPrefix("ANTBMS") {
             score += 90
         }
-        if hasFFE0 && score > 0 { score += 15 }
+        if hasANTService && score > 0 { score += 15 }
         return score
     }
 
@@ -130,14 +143,7 @@ public final class ANTBMSDriver: BMSDriver {
         let bytes = [UInt8](chunk)
         guard !bytes.isEmpty else { return BMSDecodeResult() }
 
-        // Reset buffer cleanly when a clear new frame starts and buffer isn't mid-frame
-        if bytes.count >= 4, bytes[0] == 0xAA, bytes[1] == 0x55, bytes[2] == 0xAA, bytes[3] == 0xFF {
-            frameBuffer.removeAll(keepingCapacity: true)
-        } else if bytes.count >= 10, bytes[0] == 0x7E, bytes[1] == 0xA1,
-                  (frameBuffer.isEmpty || frameBuffer.first != 0x7E) {
-            frameBuffer.removeAll(keepingCapacity: true)
-        }
-
+        // Payload can contain either header at a BLE notification boundary. Frame length and checksum determine alignment.
         frameBuffer.append(contentsOf: bytes)
         var result = BMSDecodeResult()
 
@@ -166,11 +172,8 @@ public final class ANTBMSDriver: BMSDriver {
                     continue
                 }
                 frameBuffer.removeFirst(expLen)
-                lockedSubProtocol = .modern7EA1
-                if frame[2] == 0x11 {
+                if frame[2] == 0x11, frame[3] == 0, frame[4] == 0 {
                     parseModernStatusFrame(frame, into: &telemetry, now: now, uptime: uptime, result: &result)
-                } else {
-                    result.validFrames += 1
                 }
                 continue
             }
@@ -189,7 +192,6 @@ public final class ANTBMSDriver: BMSDriver {
                     continue
                 }
                 frameBuffer.removeFirst(140)
-                lockedSubProtocol = .legacyAA55
                 parseLegacyStatusFrame(frame, into: &telemetry, now: now, uptime: uptime, result: &result)
                 continue
             }
@@ -238,8 +240,9 @@ public final class ANTBMSDriver: BMSDriver {
         result: inout BMSDecodeResult
     ) {
         guard frame.count >= 48 else { return }
-        let tempCount = min(6, Int(frame[8]))
-        let cellCount = min(32, Int(frame[9]))
+        let tempCount = Int(frame[8])
+        let cellCount = Int(frame[9])
+        guard tempCount <= 16, (1...64).contains(cellCount) else { return }
         let dynStart = (tempCount + cellCount) * 2
         guard dynStart + 58 <= frame.count - 4 else { return }
 
@@ -248,8 +251,8 @@ public final class ANTBMSDriver: BMSDriver {
         for i in 0..<cellCount {
             let pos = 34 + i * 2
             guard pos + 2 <= frame.count - 4 else { break }
-            let mv = BMSChecksum.readUInt16LE(frame, at: pos)
-            if mv > 0 { cells.append(Double(mv) / 1000.0) }
+            let mv = BMSChecksum.readUInt16LE(frame, at: pos) & 0x1fff
+            if (500...6000).contains(mv) { cells.append(Double(mv) / 1000.0) }
         }
 
         var temps: [Double] = []
@@ -259,7 +262,7 @@ public final class ANTBMSDriver: BMSDriver {
             let pos = tempBase + i * 2
             guard pos + 2 <= frame.count - 4 else { break }
             let c = Double(BMSChecksum.readInt16LE(frame, at: pos))
-            if c >= -45.0 && c <= 130.0 {
+            if c != -40, c >= -45.0 && c <= 130.0 {
                 if i == tempCount {
                     mosTemp = c
                 } else if i < tempCount {
@@ -273,7 +276,9 @@ public final class ANTBMSDriver: BMSDriver {
         // (same hardware convention as Legacy ANT 140B; negate into BMSTelemetry charge-positive convention).
         let rawCurrent = Double(BMSChecksum.readInt16LE(frame, at: dynStart + 40)) / 10.0
         let current = rawCurrent == 0 ? 0.0 : -rawCurrent
-        let soc = min(100, Int(BMSChecksum.readUInt16LE(frame, at: dynStart + 42)))
+        let soc = Int(BMSChecksum.readUInt16LE(frame, at: dynStart + 42))
+        guard voltage > 0, voltage <= 650, soc <= 100 else { return }
+        lockedSubProtocol = .modern7EA1
         let disMosState = frame[dynStart + 46]
         let chgMosState = frame[dynStart + 47]
         let balState = frame[dynStart + 48]
@@ -323,25 +328,27 @@ public final class ANTBMSDriver: BMSDriver {
         guard frame.count == 140 else { return }
 
         let voltage = Double(BMSChecksum.readUInt16BE(frame, at: 4)) / 10.0
-        let cellCount = min(32, Int(frame[123]))
+        let cellCount = Int(frame[123])
+        let soc = Int(frame[74])
+        guard (1...32).contains(cellCount), voltage > 0, voltage <= 650, soc <= 100 else { return }
+        lockedSubProtocol = .legacyAA55
         var cells: [Double] = []
         cells.reserveCapacity(cellCount)
         for i in 0..<cellCount {
             let pos = 6 + i * 2
             guard pos + 2 <= 70 else { break }
             let mv = BMSChecksum.readUInt16BE(frame, at: pos)
-            if mv > 0 { cells.append(Double(mv) / 1000.0) }
+            if (500...6000).contains(mv) { cells.append(Double(mv) / 1000.0) }
         }
 
         // Legacy ANT current is Int32 BE discharge-positive -> negate for charge-positive convention
         let rawCurrent = Double(BMSChecksum.readInt32BE(frame, at: 70)) / 10.0
         let current = rawCurrent == 0 ? 0.0 : -rawCurrent
-        let soc = min(100, Int(frame[74]))
         let designAh = Double(BMSChecksum.readUInt32BE(frame, at: 75)) / 1_000_000.0
         let remainingAh = Double(BMSChecksum.readUInt32BE(frame, at: 79)) / 1_000_000.0
 
         var temps: [Double] = []
-        for i in 0..<4 {
+        for i in 0..<6 {
             let c = Double(BMSChecksum.readInt16BE(frame, at: 91 + i * 2))
             if c >= -45.0 && c <= 130.0 {
                 temps.append(c)

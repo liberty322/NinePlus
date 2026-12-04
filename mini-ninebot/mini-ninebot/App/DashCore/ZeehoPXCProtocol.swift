@@ -149,7 +149,7 @@ public struct ZeehoPhoneInfo: Equatable, Sendable {
         ]
     }
 
-    public static func current() -> ZeehoPhoneInfo {
+    public static func current(width: Int = 1024, height: Int = 480) -> ZeehoPhoneInfo {
         let bundleId = Bundle.main.bundleIdentifier ?? "com.zyfzsi.NinebotDash"
         let buildStr = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
         let versionCode = Int(buildStr) ?? 1
@@ -170,8 +170,8 @@ public struct ZeehoPhoneInfo: Equatable, Sendable {
             versionCode: versionCode,
             model: model,
             systemVersion: osText,
-            width: 1024,
-            height: 480,
+            width: width,
+            height: height,
             rotation: 0
         )
     }
